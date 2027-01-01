@@ -1,5 +1,30 @@
+# Built app and packages
 /target
+*.deb
+
+# Keyboard backups, which hold private macros
 /backups
+
 # Large raw analysis output, kept locally only
 /evidence/rea-static-inspection.json
 /evidence/phase2-native-transport-trace-20270101.json
+
+# Vendor downloads, which are not ours to share
+*.exe
+*.msi
+*.dll
+
+# Secrets
+.env
+.env.*
+
+# Logs and leftovers from editors and the desktop
+*.log
+*.swp
+*~
+*.orig
+*.rej
+.idea/
+.vscode/
+.directory
+.Trash-*/
