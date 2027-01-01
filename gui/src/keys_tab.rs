@@ -401,7 +401,7 @@ pub fn picker(
     options: impl Iterator<Item = &'static str>,
 ) {
     let search_id = Id::unique(("search", id));
-    ComboBox::from_id_salt(id)
+    let list = ComboBox::from_id_salt(id)
         .selected_text(option_name(chosen))
         .width(150.0)
         .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
@@ -410,29 +410,50 @@ pub fn picker(
                 .data_mut(|data| data.get_temp(search_id))
                 .unwrap_or_default();
             let field = ui.add(TextEdit::singleline(&mut search).hint_text("Search"));
+            let enter = field.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
             if field.changed() {
                 ui.data_mut(|data| data.insert_temp(search_id, search.clone()));
             } else if !field.has_focus() && ui.memory(|memory| memory.focused().is_none()) {
                 field.request_focus();
             }
             let wanted = search.to_lowercase();
-            ScrollArea::vertical().max_height(220.0).show(ui, |ui| {
+            // Keeps its size, so that the list stays in place while searching.
+            let area = ScrollArea::vertical().max_height(220.0);
+            area.auto_shrink([true, false]).show(ui, |ui| {
+                // What Enter chooses: the exact name, or else the first one shown.
+                let mut best = None;
                 for name in options {
                     let label = option_name(name);
                     if !label.to_lowercase().contains(&wanted) {
                         continue;
                     }
                     let current = *chosen == name;
-                    if ui.selectable_label(current, RichText::new(label)).clicked() {
+                    if best.is_none() || label.to_lowercase() == wanted {
+                        best = Some(name);
+                    }
+                    let clicked = ui.selectable_label(current, RichText::new(label)).clicked();
+                    if clicked {
                         *chosen = name.into();
-                        ui.data_mut(|data| data.remove::<String>(search_id));
                         egui::Popup::close_all(ui.ctx());
                     }
                 }
+                match best {
+                    Some(name) if enter => {
+                        *chosen = name.into();
+                        egui::Popup::close_all(ui.ctx());
+                    }
+                    Some(_) => {}
+                    None => {
+                        ui.label("No match");
+                    }
+                }
             });
-        })
-        .response
-        .labelled_by(label.id);
+        });
+    if list.inner.is_none() {
+        // The list is closed, and starts without a search next time.
+        ui.data_mut(|data| data.remove::<String>(search_id));
+    }
+    list.response.labelled_by(label.id);
 }
 
 fn option_name(name: &str) -> String {

@@ -21,7 +21,7 @@ fn main() -> eframe::Result {
         viewport: egui::ViewportBuilder::default()
             .with_app_id("ak820")
             .with_inner_size([960.0, 740.0])
-            .with_min_inner_size([820.0, 560.0]),
+            .with_min_inner_size([820.0, 680.0]),
         ..Default::default()
     };
     eframe::run_native(

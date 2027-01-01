@@ -173,7 +173,7 @@ fn info() -> Result<(), String> {
 }
 
 fn backup(path: &str) -> Result<(), String> {
-    let saved = session::backup(Path::new(path))?;
+    let saved = session::backup(Path::new(path), false)?;
     println!("saved {path} ({} macros)", saved.macros.len());
     Ok(())
 }

@@ -4,12 +4,15 @@ use ak820::keys::{self, Entry};
 
 /// Turns `left-ctrl` into `Left Ctrl`.
 pub fn pretty(name: &str) -> String {
-    let words = name.split('-').map(|word| {
-        let mut chars = word.chars();
-        let first = chars.next().map(|c| c.to_ascii_uppercase());
-        first.into_iter().chain(chars).collect::<String>()
-    });
-    words.collect::<Vec<_>>().join(" ")
+    let words: Vec<_> = name.split('-').map(sentence).collect();
+    words.join(" ")
+}
+
+/// Starts an error message with a capital letter.
+pub fn sentence(text: &str) -> String {
+    let mut chars = text.chars();
+    let first = chars.next().map(|c| c.to_ascii_uppercase());
+    first.into_iter().chain(chars).collect()
 }
 
 /// Describes what a key does.

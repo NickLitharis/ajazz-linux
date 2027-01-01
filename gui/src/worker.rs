@@ -3,8 +3,9 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::thread::JoinHandle;
+use std::time::Duration;
 
 use ak820::keys::{Entry, Key};
 use ak820::lighting::Change;
@@ -12,6 +13,11 @@ use ak820::screen;
 use ak820::session::{self, Snapshot};
 use ak820::settings::Setting;
 use eframe::egui::Context;
+
+/// How often to look whether the keyboard was plugged in or out.
+const LOOK: Duration = Duration::from_secs(2);
+/// What the system takes to let the user open a keyboard that was just plugged in.
+const SETTLE: Duration = Duration::from_millis(500);
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Task {
@@ -41,6 +47,8 @@ pub enum Purpose {
 pub enum Event {
     /// A task ended, and this is what the keyboard holds now.
     Done(Result<String, String>, Result<Box<Snapshot>, String>),
+    /// The keyboard was plugged in or out.
+    Replugged,
     /// The part of the picture that has been sent, from 0 to 1.
     Progress(f32),
     Chosen(Purpose, PathBuf),
@@ -75,9 +83,24 @@ impl Worker {
         let (mut worker, tasks) = Self::idle(ctx);
         let (report, stop) = (worker.report.clone(), worker.stop_music.clone());
         worker.thread = Some(std::thread::spawn(move || {
-            for task in tasks {
-                let outcome = run(task, &report, &stop);
-                report.send(Event::Done(outcome, session::load().map(Box::new)));
+            let mut link = None;
+            loop {
+                match tasks.recv_timeout(LOOK) {
+                    Ok(task) => {
+                        let outcome = run(task, &report, &stop);
+                        link = session::link();
+                        report.send(Event::Done(outcome, session::load().map(Box::new)));
+                    }
+                    Err(RecvTimeoutError::Timeout) => {
+                        let now = session::link();
+                        if now != link {
+                            link = now;
+                            std::thread::sleep(SETTLE);
+                            report.send(Event::Replugged);
+                        }
+                    }
+                    Err(RecvTimeoutError::Disconnected) => break,
+                }
             }
         }));
         worker
@@ -223,7 +246,8 @@ fn run(task: Task, report: &Reporter, stop_music: &AtomicBool) -> Result<String,
             "Clock set"
         }
         Task::Backup(path) => {
-            session::backup(&path)?;
+            // The file dialog has already asked whether to replace a file.
+            session::backup(&path, true)?;
             return Ok(format!("Backup saved as {}", path.display()));
         }
         Task::Restore(path) => match session::restore(&path, false)?.is_empty() {

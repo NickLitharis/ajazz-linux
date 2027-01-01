@@ -83,10 +83,17 @@ pub fn set_macro(slot: usize, new: Option<Vec<u8>>) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
-/// Saves everything to a new file, and returns what was saved.
-pub fn backup(path: &Path) -> Result<Backup, String> {
+/// How the keyboard is connected, without opening it.
+pub fn link() -> Option<Link> {
+    let found = interfaces().ok()?;
+    hidraw::control(&found).ok().map(|control| control.link)
+}
+
+/// Saves everything to a file, and returns what was saved. Fails if the file exists, unless
+/// it may be replaced.
+pub fn backup(path: &Path, replace: bool) -> Result<Backup, String> {
     let cannot_write = |e| format!("cannot write {}: {e}", path.display());
-    if fs::exists(path).map_err(cannot_write)? {
+    if !replace && fs::exists(path).map_err(cannot_write)? {
         return Err(format!("{} already exists", path.display()));
     }
     let keyboard = open()?;
@@ -96,7 +103,15 @@ pub fn backup(path: &Path) -> Result<Backup, String> {
     if read()? != backup {
         return Err("two reads gave different results; nothing was saved".into());
     }
-    backup.save(&info, &raw_info, path).map_err(cannot_write)?;
+    if replace {
+        // The old backup stays whole until the new one is.
+        let part = path.with_added_extension("part");
+        let _ = fs::remove_file(&part); // Left by an earlier try that was cut short.
+        backup.save(&info, &raw_info, &part).map_err(cannot_write)?;
+        fs::rename(&part, path).map_err(cannot_write)?;
+    } else {
+        backup.save(&info, &raw_info, path).map_err(cannot_write)?;
+    }
     Ok(backup)
 }
 

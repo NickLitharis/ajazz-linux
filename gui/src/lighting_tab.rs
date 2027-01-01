@@ -208,18 +208,24 @@ impl App {
         ui.add_space(4.0);
         ui.label("Click keys, or drag across them, to give them this color.");
         ui.horizontal(|ui| {
+            ui.label("Color");
             ui.color_edit_button_srgb(&mut self.lighting.brush)
                 .on_hover_text("Choose any color");
+            ui.add_space(8.0);
             for (name, color) in SWATCHES {
                 let [red, green, blue] = color;
-                let button = eframe::egui::Button::new("")
+                let mut button = eframe::egui::Button::new("")
                     .fill(Color32::from_rgb(red, green, blue))
                     .min_size([26.0, 26.0].into());
+                if self.lighting.brush == color {
+                    button = button.stroke((3.0, ui.visuals().text_color()));
+                }
                 if ui.add(button).on_hover_text(name).clicked() {
                     self.lighting.brush = color;
                 }
             }
-            if ui.button("No light").clicked() {
+            let dark = self.lighting.brush == [0; 3];
+            if ui.selectable_label(dark, "No light").clicked() {
                 self.lighting.brush = [0; 3];
             }
             ui.separator();

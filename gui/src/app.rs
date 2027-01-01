@@ -14,6 +14,7 @@ use crate::keys_tab::KeysTab;
 use crate::lighting_tab::LightingTab;
 use crate::macros_tab::MacrosTab;
 use crate::screen_tab::ScreenTab;
+use crate::text::sentence;
 use crate::worker::{Event, Purpose, Task, Worker};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -95,7 +96,10 @@ impl App {
         match event {
             Event::Done(outcome, snapshot) => {
                 self.pending -= 1;
-                self.busy = None;
+                // Nothing can be sent after a busy task, so it is always the last one.
+                if self.pending == 0 {
+                    self.busy = None;
+                }
                 match outcome {
                     Ok(text) if text.is_empty() => {}
                     outcome => self.message = Some(outcome),
@@ -111,6 +115,8 @@ impl App {
                     }
                 }
             }
+            Event::Replugged if self.pending == 0 => self.send(Task::Reload),
+            Event::Replugged => {}
             Event::Progress(part) => self.busy = Some(Busy::Picture(part)),
             Event::Chosen(Purpose::SaveBackup, path) => self.send(Task::Backup(path)),
             Event::Chosen(Purpose::Restore, path) => self.restoring = Some(path),
@@ -153,6 +159,8 @@ impl App {
     }
 
     fn bottom_bar(&mut self, ui: &mut Ui) {
+        // Keeps the rest of the window still when a button appears here.
+        ui.set_min_height(ui.spacing().interact_size.y);
         match self.busy {
             Some(Busy::Music) => {
                 ui.horizontal(|ui| {
@@ -163,8 +171,10 @@ impl App {
                 });
             }
             Some(Busy::Picture(part)) => {
-                ui.label("Sending the picture. Keep the cable connected.");
-                ui.add(ProgressBar::new(part).show_percentage());
+                ui.horizontal(|ui| {
+                    ui.label("Sending the picture. Keep the cable connected.");
+                    ui.add(ProgressBar::new(part).show_percentage());
+                });
             }
             None => match &self.message {
                 None => {
@@ -174,7 +184,7 @@ impl App {
                     ui.label(text);
                 }
                 Some(Err(text)) => {
-                    ui.colored_label(ui.visuals().error_fg_color, text);
+                    ui.colored_label(ui.visuals().error_fg_color, sentence(text));
                 }
             },
         }
@@ -235,8 +245,8 @@ impl App {
                 return;
             }
             ui.heading("Cannot reach the keyboard");
-            ui.label(problem);
-            ui.label("Connect the cable, or wake the keyboard by pressing a key.");
+            ui.label(sentence(problem));
+            ui.label("This window connects by itself when you plug the keyboard in.");
             if ui.button("Try again").clicked() {
                 self.send(Task::Reload);
             }

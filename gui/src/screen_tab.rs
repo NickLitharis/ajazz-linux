@@ -12,6 +12,7 @@ use eframe::egui::{
 };
 
 use crate::app::App;
+use crate::text::sentence;
 use crate::worker::{Purpose, Task};
 
 /// What the keyboard takes to store 4096 bytes.
@@ -103,7 +104,7 @@ impl App {
                 ui.label("Reading the picture");
             }
             Some(Err(problem)) => {
-                ui.colored_label(ui.visuals().error_fg_color, problem);
+                ui.colored_label(ui.visuals().error_fg_color, sentence(&problem));
             }
             Some(Ok(data)) => {
                 ui.horizontal(|ui| {
@@ -112,12 +113,14 @@ impl App {
                     ui.vertical(|ui| {
                         ui.label(&self.screen.name);
                         let frames = screen::frames(&data).len();
-                        let seconds = data.len().div_ceil(4096) * MS_PER_PACKET / 1000 + 1;
+                        let time = match data.len().div_ceil(4096) * MS_PER_PACKET / 1000 + 1 {
+                            seconds @ ..90 => format!("{seconds} seconds"),
+                            seconds => format!("{} minutes", (seconds + 30) / 60),
+                        };
                         ui.label(match frames {
-                            1 => format!("Still picture, takes about {seconds} seconds to send"),
+                            1 => format!("Still picture, takes about {time} to send"),
                             _ => format!(
-                                "Animation with {frames} frames, takes about {seconds} seconds \
-                                 to send"
+                                "Animation with {frames} frames, takes about {time} to send"
                             ),
                         });
                         ui.label(

@@ -14,6 +14,7 @@ const OFF: u8 = 0;
 const CUSTOM: u8 = 128;
 /// What the keyboard stores after being set to `CUSTOM`.
 const STORED_CUSTOM: u8 = 20;
+const INTERCHANGE: u8 = 10;
 
 pub struct Effect {
     pub name: &'static str,
@@ -79,7 +80,7 @@ pub const EFFECTS: [Effect; 20] = [
     effect(9, "fountain"),
     Effect {
         directions: &[Direction::Down, Direction::Up],
-        ..effect(10, "interchange")
+        ..effect(INTERCHANGE, "interchange")
     },
     Effect {
         directions: SIDEWAYS,
@@ -208,6 +209,10 @@ impl From<[u8; LEN]> for Lighting {
     fn from(mut bytes: [u8; LEN]) -> Self {
         if bytes[EFFECT] == STORED_CUSTOM {
             bytes[EFFECT] = CUSTOM;
+        }
+        // The keyboard takes 3 and 2 for down and up, but then stores 0 and 1.
+        if bytes[EFFECT] == INTERCHANGE && bytes[DIRECTION] < 2 {
+            bytes[DIRECTION] = 3 - bytes[DIRECTION];
         }
         bytes[4] = 0xFF;
         bytes[14] = 0xAA;
@@ -414,6 +419,16 @@ mod tests {
         let after = apply(&before, "ripples --color rainbow").unwrap();
         assert_eq!(after.as_bytes()[5..8], [6, 7, 8]);
         assert_eq!(after.as_bytes()[12..14], [9, 10]);
+    }
+
+    #[test]
+    fn stored_interchange_directions_are_understood() {
+        for direction in ["down", "up"] {
+            let sent = apply(&original(), &format!("interchange --direction {direction}")).unwrap();
+            let mut stored = *sent.as_bytes();
+            stored[DIRECTION] = if direction == "down" { 0 } else { 1 };
+            assert_eq!(Lighting::from(stored), sent);
+        }
     }
 
     #[test]

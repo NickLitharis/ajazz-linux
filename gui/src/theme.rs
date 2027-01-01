@@ -19,6 +19,7 @@ pub fn apply(ctx: &Context) {
         style.spacing.item_spacing = vec2(8.0, 8.0);
         style.spacing.button_padding = vec2(10.0, 5.0);
         style.spacing.interact_size.y = 28.0;
+        style.spacing.slider_width = 180.0;
         for (text, size) in [
             (TextStyle::Body, 15.0),
             (TextStyle::Button, 15.0),

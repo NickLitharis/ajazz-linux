@@ -214,7 +214,96 @@ fn only_stopping_works_while_music_plays() {
     assert_eq!(window.tasks(), []);
     window.harness.get_by_label("Stop music");
     window.done(Err("the sound recording stopped"), snapshot("breathing"));
-    window.harness.get_by_label("the sound recording stopped");
+    window.harness.get_by_label("The sound recording stopped");
+}
+
+#[test]
+fn music_can_be_stopped_when_an_earlier_change_ends_late() {
+    let mut window = Window::open(snapshot("breathing"));
+    window.click("Waves");
+    window.click("Show music");
+    window.done(Ok(""), snapshot("waves"));
+    window.harness.get_by_label("Stop music");
+}
+
+#[test]
+fn opening_another_macro_keeps_unsaved_work() {
+    let mut window = Window::open(snapshot("breathing"));
+    window.click("Macros");
+    window.click("Macro 1");
+    window.click("Press a key");
+    window.click("New macro");
+    window.click("Press a key");
+    window.click("New macro");
+    window.harness.get_by_label("Macro 3 (not saved)");
+    window.click("Macro 2 (not saved)");
+    window.click("Save macro");
+    let enter = macros::parse(&["enter"]).unwrap();
+    assert_eq!(window.tasks(), [Task::SetMacro(1, Some(enter.clone()))]);
+    let mut saved = snapshot("breathing");
+    saved.stored.macros.push((1, enter));
+    window.done(Ok("Macro saved"), saved);
+
+    window.click("Macro 1 (not saved)");
+    window.click("Undo changes");
+    assert!(
+        window
+            .harness
+            .query_by_label("Macro 1 (not saved)")
+            .is_none()
+    );
+    window.click("Macro 3 (not saved)");
+    window.click("Discard");
+    assert!(
+        window
+            .harness
+            .query_by_label("Macro 3 (not saved)")
+            .is_none()
+    );
+}
+
+#[test]
+fn a_search_starts_empty_every_time() {
+    let mut window = Window::open(snapshot("breathing"));
+    window.click("Keys");
+    window.click("Home");
+    for _ in 0..2 {
+        let list = window.harness.get_by_role(eframe::egui::Role::ComboBox);
+        list.click();
+        window.harness.run();
+        assert!(window.harness.query_by_label("No match").is_none());
+        let search = window.harness.get_by_role(eframe::egui::Role::TextInput);
+        search.type_text("zzz");
+        window.harness.run();
+        window.harness.get_by_label("No match");
+        window.harness.key_press(eframe::egui::Key::Escape);
+        window.harness.run();
+    }
+}
+
+#[test]
+fn enter_chooses_the_exact_name() {
+    let mut window = Window::open(snapshot("breathing"));
+    window.click("Keys");
+    window.click("Z");
+    let list = window.harness.get_by_role(eframe::egui::Role::ComboBox);
+    list.click();
+    window.harness.run();
+    let search = window.harness.get_by_role(eframe::egui::Role::TextInput);
+    search.type_text("home"); // "Browser Home" comes first in the list.
+    window.harness.run();
+    window.harness.key_press(eframe::egui::Key::Enter);
+    window.harness.run();
+    let list = window.harness.get_by_role(eframe::egui::Role::ComboBox);
+    assert_eq!(list.value().as_deref(), Some("Home"));
+}
+
+#[test]
+fn plugging_in_reloads() {
+    let mut window = Window::open(snapshot("breathing"));
+    window.events.send(Event::Replugged).unwrap();
+    window.harness.run();
+    assert_eq!(window.tasks(), [Task::Reload]);
 }
 
 #[test]
@@ -224,7 +313,7 @@ fn a_lost_keyboard_can_be_tried_again() {
     let event = Event::Done(Ok(String::new()), Err("it is gone".into()));
     window.events.send(event).unwrap();
     window.harness.run();
-    window.harness.get_by_label("it is gone");
+    window.harness.get_by_label("It is gone");
     window.tasks();
     window.click("Try again");
     assert_eq!(window.tasks(), [Task::Reload]);

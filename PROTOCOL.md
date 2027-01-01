@@ -92,7 +92,7 @@ Lighting payload, 16 bytes: effect, R, G, B, `FF`, secondary R, G, B, color mode
 - Effects 1-19 are built in; names and options are in `src/lighting.rs`. Effect 0 is off. Effect 128 shows the per-key colors. The keyboard then reports it as 20; the driver treats 20, 21 and 128 alike as custom. Our tool always writes 128.
 - Color mode: 0 is the single R, G, B color, 1 is rainbow. Picking a color sets it to 0.
 - When color mode 1 is written, the keyboard stores white as R, G, B whatever was sent (observed with effect 11).
-- Direction: 0 right, 1 left, 2 up, 3 down. Only effects 10 (up, down), 11, 12, 16 and 18 (left, right) use it. Selecting an effect resets it to 3 for effect 10 and 0 for the others.
+- Direction: 0 right, 1 left, 2 up, 3 down. Only effects 10 (up, down), 11, 12, 16 and 18 (left, right) use it. Selecting an effect resets it to 3 for effect 10 and 0 for the others. For effect 10 the keyboard stores 3 as 0 and 2 as 1, and reads back that way.
 
 ### Live lights (`32`) and clock (`34`)
 
