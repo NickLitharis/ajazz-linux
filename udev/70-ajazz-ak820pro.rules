@@ -1,0 +1,5 @@
+# AJAZZ AK820 Pro: lets the logged-in user change the keyboard without root.
+# Cable
+KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="0c45", ATTRS{idProduct}=="880d", TAG+="uaccess"
+# 2.4G receiver
+KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="0c45", ATTRS{idProduct}=="fefa", TAG+="uaccess"

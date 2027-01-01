@@ -1,6 +1,6 @@
 //! Keyboard discovery through sysfs, and request/response over hidraw.
 
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io;
 use std::os::fd::AsFd;
 use std::os::unix::fs::OpenOptionsExt;
@@ -153,12 +153,22 @@ fn inspect_descriptor(mut bytes: &[u8]) -> (Option<u16>, usize) {
     (collection_page, output_bits.div_ceil(8) as usize)
 }
 
+/// Opens `interface` for this program alone. Changes read a whole table and write it back,
+/// so two programs at once would undo each other's changes.
 pub fn open(interface: &Interface) -> io::Result<File> {
-    OpenOptions::new()
+    let file = OpenOptions::new()
         .read(true)
         .write(true)
         .custom_flags(rustix::fs::OFlags::NONBLOCK.bits() as i32)
-        .open(&interface.node)
+        .open(&interface.node)?;
+    match file.try_lock() {
+        Ok(()) => Ok(file),
+        Err(TryLockError::WouldBlock) => Err(io::Error::new(
+            io::ErrorKind::ResourceBusy,
+            "another ak820 command is using the keyboard; wait for it or stop it",
+        )),
+        Err(TryLockError::Error(error)) => Err(error),
+    }
 }
 
 /// Sends `frame` exactly once and waits for a response to command `expected`.
@@ -246,6 +256,20 @@ mod tests {
             usage_page: Some(usage_page),
             output_bytes: FRAME_LEN,
         }
+    }
+
+    #[test]
+    fn only_one_program_can_open_the_keyboard() {
+        let node = std::env::temp_dir().join(format!("ak820-lock-{}", std::process::id()));
+        fs::write(&node, "").unwrap();
+        let interface = interface(node.to_str().unwrap(), Link::Cable, 0xFF68);
+        let first = open(&interface).unwrap();
+        let second = open(&interface).map(drop);
+        drop(first);
+        let after = open(&interface).map(drop);
+        fs::remove_file(&node).unwrap();
+        assert_eq!(second.unwrap_err().kind(), io::ErrorKind::ResourceBusy);
+        after.unwrap();
     }
 
     #[test]

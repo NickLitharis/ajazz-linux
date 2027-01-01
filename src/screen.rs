@@ -6,11 +6,14 @@ use std::path::Path;
 
 use image::codecs::gif::GifDecoder;
 use image::imageops::{self, FilterType};
-use image::{AnimationDecoder, ImageFormat, ImageReader, RgbaImage};
+use image::metadata::Orientation;
+use image::{AnimationDecoder, DynamicImage, ImageDecoder, ImageFormat, ImageReader, RgbaImage};
 
 const SIZE: u32 = 128;
 const HEADER_LEN: usize = 256;
 const FRAME_BYTES: usize = (SIZE * SIZE * 2) as usize;
+/// The longest time the screen can show one frame, in milliseconds.
+const MAX_MS: u32 = 510;
 
 /// Loads a picture or GIF. Evenly leaves out frames if there are more than `max_frames`.
 pub fn load(path: &Path, max_frames: usize) -> Result<Vec<u8>, String> {
@@ -28,7 +31,11 @@ pub fn load(path: &Path, max_frames: usize) -> Result<Vec<u8>, String> {
             frames.push((pixels(frame.into_buffer()), ms / divisor));
         }
     } else {
-        let image = reader.decode().map_err(|e| cannot_read(&e))?;
+        let mut decoder = reader.into_decoder().map_err(|e| cannot_read(&e))?;
+        // Cameras note how to turn a photo. A photo with a damaged note is still usable.
+        let orientation = decoder.orientation().unwrap_or(Orientation::NoTransforms);
+        let mut image = DynamicImage::from_decoder(decoder).map_err(|e| cannot_read(&e))?;
+        image.apply_orientation(orientation);
         frames.push((pixels(image.into_rgba8()), 0));
     }
     if frames.is_empty() {
@@ -63,24 +70,51 @@ fn pixels(image: RgbaImage) -> Vec<u8> {
 /// Lays out frames and their durations in milliseconds.
 fn encode(frames: &[(Vec<u8>, u32)], max_frames: usize) -> Vec<u8> {
     // The header has room for 255 durations.
-    let step = frames.len().div_ceil(max_frames.clamp(1, 255));
-    let kept: Vec<_> = frames.chunks(step).collect();
+    let max = max_frames.clamp(1, 255);
+    let count = frames.len().min(max);
+    // Each kept frame also takes the time of the frames left out after it.
+    let mut kept: Vec<_> = (0..count)
+        .map(|i| {
+            let group = &frames[i * frames.len() / count..(i + 1) * frames.len() / count];
+            // GIFs often leave out the duration; web browsers then use 100 ms.
+            let ms = group.iter().map(|&(_, ms)| if ms == 0 { 100 } else { ms });
+            Shown {
+                pixels: &group[0].0,
+                ms: ms.fold(0, u32::saturating_add),
+                times: 1,
+            }
+        })
+        .collect();
+    // Repeats the slowest frames while there is room, except in a still picture.
+    if count > 1 {
+        for _ in count..max {
+            match kept.iter_mut().max_by_key(|frame| frame.ms / frame.times) {
+                Some(frame) if frame.ms > MAX_MS * frame.times => frame.times += 1,
+                _ => break,
+            }
+        }
+    }
+
     let mut data = vec![0xFF; HEADER_LEN];
-    data[0] = kept.len() as u8;
-    for (slot, group) in data[1..].iter_mut().zip(&kept) {
-        // GIFs often leave out the duration; web browsers then use 100 ms.
-        let ms: u32 = group
-            .iter()
-            .map(|(_, ms)| if *ms == 0 { 100 } else { *ms })
-            .sum();
-        *slot = (ms / 2).min(255) as u8;
+    let mut total = 0;
+    for frame in &kept {
+        for _ in 0..frame.times {
+            total += 1;
+            data[total] = ((frame.ms / frame.times).min(MAX_MS) / 2) as u8;
+            data.extend_from_slice(frame.pixels);
+        }
     }
+    data[0] = total as u8;
     // As in the official driver, the last duration is always 0.
-    data[kept.len()] = 0;
-    for group in kept {
-        data.extend_from_slice(&group[0].0);
-    }
+    data[total] = 0;
     data
+}
+
+struct Shown<'a> {
+    pixels: &'a [u8],
+    ms: u32,
+    /// How many times in a row the frame is stored.
+    times: u32,
 }
 
 #[cfg(test)]
@@ -88,7 +122,8 @@ mod tests {
     use super::*;
     use image::Rgba;
     use image::codecs::gif::GifEncoder;
-    use image::{Delay, Frame};
+    use image::codecs::png::PngEncoder;
+    use image::{Delay, Frame, ImageEncoder};
 
     fn at(data: &[u8], x: usize, y: usize) -> u16 {
         let at = (y * 128 + x) * 2;
@@ -126,18 +161,49 @@ mod tests {
     fn leaves_out_frames_but_keeps_the_speed() {
         let frames: Vec<_> = (0..5).map(|i| (vec![i; FRAME_BYTES], 50)).collect();
         let data = encode(&frames, 3);
-        assert_eq!(data[..5], [3, 50, 50, 0, 0xFF]);
+        assert_eq!(data[..5], [3, 25, 50, 0, 0xFF]);
         assert_eq!(data.len(), HEADER_LEN + 3 * FRAME_BYTES);
         let shown = [0, 1, 2].map(|i| data[HEADER_LEN + i * FRAME_BYTES]);
-        assert_eq!(shown, [0, 2, 4]);
+        assert_eq!(shown, [0, 1, 3]);
         assert_eq!(encode(&frames, 5)[..7], [5, 25, 25, 25, 25, 0, 0xFF]);
+        // One frame too many costs only one frame.
+        let frames = vec![(vec![0; 2], 100); 133];
+        assert_eq!(encode(&frames, 132)[0], 132);
     }
 
     #[test]
-    fn limits_durations() {
-        let frame = |ms| (vec![0; FRAME_BYTES], ms);
-        let data = encode(&[frame(0), frame(5000), frame(1)], 132);
-        assert_eq!(data[..4], [3, 50, 255, 0]);
+    fn repeats_slow_frames_while_there_is_room() {
+        let frame = |pixel, ms| (vec![pixel; FRAME_BYTES], ms);
+        let frames = [frame(1, 0), frame(2, 2000), frame(3, 1)];
+        let data = encode(&frames, 132);
+        assert_eq!(data[..8], [6, 50, 250, 250, 250, 250, 0, 0xFF]);
+        let shown = [0, 1, 2, 3, 4, 5].map(|i| data[HEADER_LEN + i * FRAME_BYTES]);
+        assert_eq!(shown, [1, 2, 2, 2, 2, 3]);
+        assert_eq!(encode(&frames, 4)[..6], [4, 50, 255, 255, 0, 0xFF]);
+        assert_eq!(encode(&frames, 3)[..5], [3, 50, 255, 0, 0xFF]);
+        assert_eq!(encode(&frames[1..2], 132)[..2], [1, 0]);
+    }
+
+    #[test]
+    fn turns_photos_upright() {
+        // Red on the left, blue on the right, with a note to turn it clockwise.
+        let photo = RgbaImage::from_fn(128, 128, |x, _| {
+            Rgba(if x < 64 {
+                [255, 0, 0, 255]
+            } else {
+                [0, 0, 255, 255]
+            })
+        });
+        let note = b"II*\0\x08\0\0\0\x01\0\x12\x01\x03\0\x01\0\0\0\x06\0\0\0\0\0\0\0";
+        let path = std::env::temp_dir().join(format!("ak820-photo-{}.png", std::process::id()));
+        let mut encoder = PngEncoder::new(File::create(&path).unwrap());
+        encoder.set_exif_metadata(note.to_vec()).unwrap();
+        photo.write_with_encoder(encoder).unwrap();
+        let data = load(&path, 132);
+        std::fs::remove_file(&path).unwrap();
+        let data = &data.unwrap()[HEADER_LEN..];
+        let corners = [at(data, 0, 0), at(data, 127, 0), at(data, 0, 127)];
+        assert_eq!(corners, [0xF800, 0xF800, 0x001F]);
     }
 
     #[test]

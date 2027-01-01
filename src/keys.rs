@@ -1,5 +1,7 @@
 //! Key positions, key actions and their stored form. See PROTOCOL.md.
 
+use std::fmt;
+
 use crate::macros;
 
 pub type Entry = [u8; 4];
@@ -363,11 +365,31 @@ impl Key {
     }
 }
 
+/// The name that `Key::parse` accepts.
+impl fmt::Display for Key {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let prefix = match self.layer {
+            Layer::Base => "",
+            Layer::Fn => "fn+",
+        };
+        write!(f, "{prefix}{}", name(self.usage).unwrap_or("?"))
+    }
+}
+
 /// Name and table range of every key except Fn, in reading order.
 pub fn all() -> impl Iterator<Item = (&'static str, std::ops::Range<usize>)> {
     POSITIONS.iter().map(|&(position, usage)| {
         let start = usize::from(position) * 4;
         (name(usage).unwrap_or("?"), start..start + 4)
+    })
+}
+
+/// Every key of `layer` except Fn, in reading order.
+pub fn on_layer(layer: Layer) -> impl Iterator<Item = Key> {
+    POSITIONS.iter().map(move |&(position, usage)| Key {
+        layer,
+        position,
+        usage,
     })
 }
 

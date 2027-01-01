@@ -10,14 +10,14 @@ mod protocol;
 mod screen;
 mod settings;
 
-use std::fs::{File, OpenOptions};
-use std::io::{Read, Write};
-use std::os::unix::fs::OpenOptionsExt;
-use std::path::Path;
+use std::fs::File;
+use std::io::{ErrorKind, Read};
+use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 
+use hidraw::Link;
 use keyboard::{Backup, Keyboard};
-use keys::{Entry, Key, Layer};
+use keys::{Key, Layer};
 use lighting::{Change, EFFECTS};
 use settings::Setting;
 
@@ -63,6 +63,7 @@ Usage: ak820 <command>
   unpair <key>    Put back a key and its partner.
 
   music [color]   Show playing sound as bars on the keys, until you press Ctrl+C.
+                  Needs the USB cable.
   screen <file>   Show a picture or GIF on the screen. This replaces the stored
                   one, which cannot be read back. Long GIFs take up to 3 minutes.
                   Fn+Delete switches between the picture and the clock page.
@@ -166,11 +167,36 @@ fn list() -> Result<(), String> {
 }
 
 fn open_keyboard() -> Result<Keyboard<File>, String> {
-    let found = find_interfaces()?;
-    let control = hidraw::control(&found)?;
-    hidraw::open(control)
-        .map(Keyboard)
-        .map_err(|e| format!("cannot open {}: {e}", control.node.display()))
+    open(hidraw::control(&find_interfaces()?)?).map(Keyboard)
+}
+
+fn open(interface: &hidraw::Interface) -> Result<File, String> {
+    hidraw::open(interface).map_err(|e| format!("cannot open {}: {e}", interface.node.display()))
+}
+
+/// Where a backup is kept while macros are being changed.
+fn rescue_file() -> Result<PathBuf, String> {
+    let state = match std::env::var_os("XDG_STATE_HOME").map(PathBuf::from) {
+        Some(path) if path.is_absolute() => path,
+        _ => std::env::home_dir()
+            .ok_or("cannot find your home folder")?
+            .join(".local/state"),
+    };
+    let folder = state.join("ak820");
+    std::fs::create_dir_all(&folder)
+        .map_err(|e| format!("cannot create {}: {e}", folder.display()))?;
+    Ok(folder.join("before-macro-change.txt"))
+}
+
+/// Forgets an unfinished macro change, once a restore has made the macros whole.
+fn remove_rescue_file() -> Result<(), String> {
+    let path = rescue_file()?;
+    match std::fs::remove_file(&path) {
+        Err(e) if e.kind() != ErrorKind::NotFound => {
+            Err(format!("cannot remove {}: {e}", path.display()))
+        }
+        _ => Ok(()),
+    }
 }
 
 fn info() -> Result<(), String> {
@@ -212,15 +238,8 @@ fn backup(path: &str) -> Result<(), String> {
         return Err("two reads gave different results; nothing was saved".into());
     }
 
-    // Macros can contain typed passwords, so only the owner may read the file.
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(path)
-        .map_err(cannot_write)?;
-    file.write_all(backup.to_text(&info, &raw_info).as_bytes())
-        .and_then(|()| file.sync_all())
+    backup
+        .save(&info, &raw_info, Path::new(path))
         .map_err(cannot_write)?;
     println!("saved {path} ({} macros)", backup.macros.len());
     Ok(())
@@ -240,11 +259,19 @@ fn restore(path: &str, dry_run: bool) -> Result<(), String> {
     if saved.macro_space_needed()? > info.macro_space.into() {
         return Err("the backup's macros do not fit in the keyboard".into());
     }
-    let current = || keyboard.backup(info.macro_space).map_err(|e| e.to_string());
-    let regions = saved.differences(&current()?);
+    let differences = || {
+        keyboard
+            .differences(&saved, info.macro_space)
+            .map_err(|e| e.to_string())
+    };
+    let regions = differences()?;
     if regions.is_empty() {
         println!("the keyboard already matches {path}; nothing written");
-        return Ok(());
+        return if dry_run {
+            Ok(())
+        } else {
+            remove_rescue_file()
+        };
     }
     println!("different: {regions:?}");
     if dry_run {
@@ -256,12 +283,12 @@ fn restore(path: &str, dry_run: bool) -> Result<(), String> {
             .restore(region, &saved)
             .map_err(|e| format!("{e}\nThe restore is incomplete. Run it again to finish."))?;
     }
-    let left = saved.differences(&current()?);
+    let left = differences()?;
     if !left.is_empty() {
         return Err(format!("written, but these still differ: {left:?}"));
     }
     println!("restored and confirmed");
-    Ok(())
+    remove_rescue_file()
 }
 
 fn effects() {
@@ -321,15 +348,12 @@ fn actions() {
     println!("Stay pressed until tapped again: toggle:c");
 }
 
-fn macro_space(keyboard: &Keyboard<File>) -> Result<u16, String> {
-    let (info, _) = keyboard.device_info().map_err(|e| e.to_string())?;
-    Ok(info.macro_space)
-}
-
 fn list_macros() -> Result<(), String> {
     let keyboard = open_keyboard()?;
-    let space = macro_space(&keyboard)?;
-    let (_, stored) = keyboard.macros(space).map_err(|e| e.to_string())?;
+    let (info, _) = keyboard.device_info().map_err(|e| e.to_string())?;
+    let (_, stored) = keyboard
+        .macros(info.macro_space)
+        .map_err(|e| e.to_string())?;
     if stored.is_empty() {
         println!("no macros stored");
     }
@@ -342,25 +366,9 @@ fn list_macros() -> Result<(), String> {
 fn set_macro(number: &str, steps: Option<&[&str]>) -> Result<(), String> {
     let slot = macros::parse_slot(number)?;
     let new = steps.map(macros::parse).transpose()?;
-    let keyboard = open_keyboard()?;
-    if new.is_none() {
-        for (layer, prefix) in [(Layer::Base, ""), (Layer::Fn, "fn+")] {
-            let table = keyboard.key_table(layer).map_err(|e| e.to_string())?;
-            let runs = |range: std::ops::Range<usize>| {
-                let entry = table[range].first_chunk().copied();
-                entry.and_then(keys::macro_slot) == Some(slot as u8)
-            };
-            if let Some((name, _)) = keys::all().find(|(_, range)| runs(range.clone())) {
-                return Err(format!(
-                    "{prefix}{name} runs this macro; first use: key {prefix}{name} default"
-                ));
-            }
-        }
-    }
-    let space = macro_space(&keyboard)?;
     let done = if new.is_some() { "stored" } else { "deleted" };
-    keyboard
-        .set_macro(slot, new, space)
+    open_keyboard()?
+        .set_macro(slot, new, &rescue_file()?)
         .map_err(|e| e.to_string())?;
     println!("macro {number} {done} and confirmed");
     Ok(())
@@ -416,10 +424,11 @@ fn set_screen(path: &str) -> Result<(), String> {
     let Some(interface) = found.iter().find(|interface| interface.is_screen()) else {
         return Err("the screen can only be changed through the USB cable".into());
     };
-    let (info, _) = open_keyboard()?.device_info().map_err(|e| e.to_string())?;
+    // Stays open, so that no other command runs while the picture is sent.
+    let keyboard = open(hidraw::control(&found)?).map(Keyboard)?;
+    let (info, _) = keyboard.device_info().map_err(|e| e.to_string())?;
     let data = screen::load(Path::new(path), info.screen_max_frames.into())?;
-    let device = hidraw::open(interface)
-        .map_err(|e| format!("cannot open {}: {e}", interface.node.display()))?;
+    let device = open(interface)?;
     keyboard::send_picture(&device, &data, |sent, count| {
         eprint!("\rsending {}%", u32::from(sent) * 100 / u32::from(count));
     })
@@ -433,7 +442,13 @@ fn set_screen(path: &str) -> Result<(), String> {
 /// Shows the computer's sound on the keys until the user presses Ctrl+C.
 fn music(color: Option<&str>) -> Result<(), String> {
     let color = color.map(lighting::parse_key_color).transpose()?;
-    let keyboard = open_keyboard()?;
+    let found = find_interfaces()?;
+    let control = hidraw::control(&found)?;
+    // The receiver needs a different command, which is not supported yet.
+    if control.link != Link::Cable {
+        return Err("music lighting only works through the USB cable".into());
+    }
+    let keyboard = open(control).map(Keyboard)?;
     let mut recorder = Command::new("parec")
         .args(["--device=@DEFAULT_MONITOR@", "--format=float32le"])
         .args(["--channels=1", "--latency-msec=20"])
@@ -475,30 +490,11 @@ fn set(setting: Setting, text: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn stored_entry(keyboard: &Keyboard<File>, key: Key) -> Result<Entry, String> {
-    let table = keyboard.key_table(key.layer).map_err(|e| e.to_string())?;
-    Ok(keyboard::entry(&table, key))
-}
-
-/// Refuses to change a key that is in a pair, because its partner would stay behind.
-fn check_unpaired(keyboard: &Keyboard<File>, name: &str, key: Key) -> Result<(), String> {
-    match keys::paired(stored_entry(keyboard, key)?) {
-        Some(_) => Err(format!("{name} is in a pair; first use: unpair {name}")),
-        None => Ok(()),
-    }
-}
-
 fn pair(first: &str, second: &str, mode: &str) -> Result<(), String> {
     let (key1, key2) = (Key::parse(first)?, Key::parse(second)?);
     let new = keys::pair(key1, key2, mode)?;
-    let keyboard = open_keyboard()?;
-    // The mode of an existing pair can change, but a key cannot be in two pairs.
-    if keys::paired(stored_entry(&keyboard, key1)?) != keys::paired(new) {
-        check_unpaired(&keyboard, first, key1)?;
-        check_unpaired(&keyboard, second, key2)?;
-    }
-    keyboard
-        .set_keys(Layer::Base, [(key1, new), (key2, new)])
+    open_keyboard()?
+        .pair(key1, key2, new)
         .map_err(|e| e.to_string())?;
     println!("{}, confirmed", keys::describe(new));
     Ok(())
@@ -506,15 +502,7 @@ fn pair(first: &str, second: &str, mode: &str) -> Result<(), String> {
 
 fn unpair(name: &str) -> Result<(), String> {
     let key = Key::parse(name)?;
-    let keyboard = open_keyboard()?;
-    let usages =
-        keys::paired(stored_entry(&keyboard, key)?).ok_or(format!("{name} is not in a pair"))?;
-    let [first, second] = usages.map(|usage| keys::name(usage).ok_or("the pair is not valid"));
-    let (first, second) = (first?, second?);
-    let defaults = [Key::parse(first)?, Key::parse(second)?].map(|key| (key, key.base_default()));
-    keyboard
-        .set_keys(Layer::Base, defaults)
-        .map_err(|e| e.to_string())?;
+    let [first, second] = open_keyboard()?.unpair(key).map_err(|e| e.to_string())?;
     println!("{first} and {second} are back to normal, confirmed");
     Ok(())
 }
@@ -525,24 +513,10 @@ fn remap(name: &str, action: &str) -> Result<(), String> {
         "default" => None,
         action => Some(keys::parse_action(action)?),
     };
-    if key.layer == Layer::Fn && chosen.is_some_and(keys::is_base_only) {
-        return Err("tap, hold and toggle do not work together with Fn".into());
-    }
-    let keyboard = open_keyboard()?;
-    check_unpaired(&keyboard, name, key)?;
-    let new = match chosen {
-        Some(entry) => entry,
-        None => keyboard.default_entry(key).map_err(|e| e.to_string())?,
-    };
-    if let Some(slot) = keys::macro_slot(new) {
-        let space = macro_space(&keyboard)?;
-        let (_, stored) = keyboard.macros(space).map_err(|e| e.to_string())?;
-        if !stored.iter().any(|(s, _)| *s == usize::from(slot)) {
-            return Err(format!("macro {} is empty", slot + 1));
-        }
-    }
-    let previous = keyboard.set_key(key, new).map_err(|e| e.to_string())?;
+    let (previous, new) = open_keyboard()?
+        .remap(key, chosen)
+        .map_err(|e| e.to_string())?;
     let (from, to) = (keys::describe(previous), keys::describe(new));
-    println!("{name}: {from} -> {to}, confirmed");
+    println!("{key}: {from} -> {to}, confirmed");
     Ok(())
 }

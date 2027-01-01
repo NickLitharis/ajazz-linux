@@ -2,12 +2,15 @@
 
 use std::collections::HashMap;
 use std::fmt::Write as _;
-use std::io;
+use std::fs::{self, OpenOptions};
+use std::io::{self, Write as _};
 use std::os::fd::AsFd;
+use std::os::unix::fs::OpenOptionsExt;
+use std::path::Path;
 use std::time::Duration;
 
 use crate::hidraw::transact;
-use crate::keys::{Entry, Key, Layer};
+use crate::keys::{self, Entry, Key, Layer};
 use crate::lighting::Lighting;
 use crate::macros;
 use crate::protocol::{
@@ -58,21 +61,33 @@ impl<D: AsFd> Keyboard<D> {
 
     /// Reads the whole configuration. `macro_space` comes from the device info.
     pub fn backup(&self, macro_space: u16) -> io::Result<Backup> {
-        let settings = self.settings()?;
-        let keys = self.read(Read::Keys, 0, 512)?;
-        let fn_keys = self.read(Read::FnKeys, 0, 512)?;
-        let lighting = self.lighting()?;
-        let key_colors = self.key_colors()?;
-        let (macro_index, macros) = self.macros(macro_space)?;
+        let mut backup = self.backup_without_macros()?;
+        (backup.macro_index, backup.macros) = self.macros(macro_space)?;
+        Ok(backup)
+    }
+
+    fn backup_without_macros(&self) -> io::Result<Backup> {
         Ok(Backup {
-            settings,
-            keys,
-            fn_keys,
-            lighting,
-            key_colors,
-            macro_index,
-            macros,
+            settings: self.settings()?,
+            keys: self.key_table(Layer::Base)?,
+            fn_keys: self.key_table(Layer::Fn)?,
+            lighting: self.lighting()?,
+            key_colors: self.key_colors()?,
+            macro_index: Vec::new(),
+            macros: Vec::new(),
         })
+    }
+
+    /// Regions where the keyboard differs from `saved`. Damaged macros count as different,
+    /// so that restoring a backup can repair them.
+    pub fn differences(&self, saved: &Backup, macro_space: u16) -> io::Result<Vec<Write>> {
+        let mut current = self.backup_without_macros()?;
+        match self.macros(macro_space) {
+            Ok(macros) => (current.macro_index, current.macros) = macros,
+            Err(e) if e.kind() == io::ErrorKind::InvalidData => {}
+            Err(e) => return Err(e),
+        }
+        Ok(saved.differences(&current))
     }
 
     /// Reads the macro index, and the stored form of each macro with its slot.
@@ -90,13 +105,31 @@ impl<D: AsFd> Keyboard<D> {
     }
 
     /// Stores a macro, or deletes it if `new` is `None`, and confirms what is stored.
-    pub fn set_macro(&self, slot: usize, new: Option<Vec<u8>>, space: u16) -> io::Result<()> {
-        let (_, current) = self.macros(space)?;
-        let mut wanted = current.clone();
+    ///
+    /// This rewrites all macros, so an interruption can damage the others. A backup is at
+    /// `rescue` until the change is confirmed.
+    pub fn set_macro(&self, slot: usize, new: Option<Vec<u8>>, rescue: &Path) -> io::Result<()> {
+        let repair = format!("run: ak820 restore '{}'", rescue.display());
+        if fs::exists(rescue)? {
+            return Err(invalid(format!(
+                "an earlier macro change did not finish; first {repair}"
+            )));
+        }
+        let (info, raw_info) = self.device_info()?;
+        let space = info.macro_space;
+        let current = self.backup(space)?;
+        if new.is_none()
+            && let Some(key) = current.key_running(slot)
+        {
+            return Err(invalid(format!(
+                "{key} runs this macro; first use: key {key} default"
+            )));
+        }
+        let mut wanted = current.macros.clone();
         wanted.retain(|(s, _)| *s != slot);
         wanted.extend(new.map(|stored| (slot, stored)));
         wanted.sort_unstable();
-        if wanted == current {
+        if wanted == current.macros {
             return Ok(());
         }
         let mut index = vec![0; MACRO_INDEX_LEN];
@@ -130,7 +163,8 @@ impl<D: AsFd> Keyboard<D> {
     fn read_macro(&self, slot: usize, address: u32, space: u16) -> io::Result<Vec<u8>> {
         let outside = || {
             invalid(format!(
-                "macro {slot} at {address:#x} is outside macro memory"
+                "macro {} is damaged (address {address:#x}); restore a backup",
+                slot + 1
             ))
         };
         let start = u16::try_from(address).map_err(|_| outside())?;
@@ -253,7 +287,7 @@ impl<D: AsFd> Keyboard<D> {
     }
 
     /// The factory entry for `key`.
-    pub fn default_entry(&self, key: Key) -> io::Result<Entry> {
+    fn default_entry(&self, key: Key) -> io::Result<Entry> {
         if key.layer == Layer::Base {
             return Ok(key.base_default());
         }
@@ -264,16 +298,64 @@ impl<D: AsFd> Keyboard<D> {
         }
     }
 
+    /// Gives `key` a new action, or its factory action if `new` is `None`.
+    /// Returns the previous entry and the new one.
+    pub fn remap(&self, key: Key, new: Option<Entry>) -> io::Result<(Entry, Entry)> {
+        if key.layer == Layer::Fn && new.is_some_and(keys::is_base_only) {
+            return Err(invalid(
+                "tap, hold, toggle and pairs do not work together with Fn".into(),
+            ));
+        }
+        check_unpaired(&self.key_table(key.layer)?, key)?;
+        let new = match new {
+            Some(entry) => entry,
+            None => self.default_entry(key)?,
+        };
+        if let Some(slot) = keys::macro_slot(new) {
+            let (_, stored) = self.macros(self.device_info()?.0.macro_space)?;
+            if !stored.iter().any(|(s, _)| *s == usize::from(slot)) {
+                let number = u16::from(slot) + 1;
+                return Err(invalid(format!("macro {number} is empty")));
+            }
+        }
+        Ok((self.set_key(key, new)?, new))
+    }
+
+    /// Gives both keys `new`, an entry from `keys::pair`.
+    pub fn pair(&self, first: Key, second: Key, new: Entry) -> io::Result<()> {
+        let table = self.key_table(Layer::Base)?;
+        // The mode of an existing pair can change, but a key cannot be in two pairs.
+        if keys::paired(entry(&table, first)) != keys::paired(new) {
+            check_unpaired(&table, first)?;
+            check_unpaired(&table, second)?;
+        }
+        self.set_keys(Layer::Base, [(first, new), (second, new)])
+            .map(drop)
+    }
+
+    /// Puts back `key` and its partner, and returns both.
+    pub fn unpair(&self, key: Key) -> io::Result<[Key; 2]> {
+        let usages = keys::paired(entry(&self.key_table(key.layer)?, key))
+            .ok_or_else(|| invalid(format!("{key} is not in a pair")))?;
+        let [first, second] = usages.map(|usage| {
+            let name = keys::name(usage).ok_or_else(|| invalid("the pair is not valid".into()))?;
+            Key::parse(name).map_err(invalid)
+        });
+        let pair = [first?, second?];
+        self.set_keys(Layer::Base, pair.map(|key| (key, key.base_default())))?;
+        Ok(pair)
+    }
+
     /// Changes one key and confirms that the whole layer is stored as intended.
     /// Returns the previous entry.
-    pub fn set_key(&self, key: Key, new: Entry) -> io::Result<Entry> {
+    fn set_key(&self, key: Key, new: Entry) -> io::Result<Entry> {
         let [previous] = self.set_keys(key.layer, [(key, new)])?;
         Ok(previous)
     }
 
     /// Changes several keys of `layer` in one write, and confirms the whole layer.
     /// Returns the previous entries.
-    pub fn set_keys<const N: usize>(
+    fn set_keys<const N: usize>(
         &self,
         layer: Layer,
         changes: [(Key, Entry); N],
@@ -377,8 +459,31 @@ pub fn send_picture(
 }
 
 impl Backup {
+    /// Saves to a new file.
+    pub fn save(&self, info: &DeviceInfo, raw_info: &[u8], path: &Path) -> io::Result<()> {
+        // Macros can contain typed passwords, so only the owner may read the file.
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(path)?;
+        file.write_all(self.to_text(info, raw_info).as_bytes())?;
+        file.sync_all()
+    }
+
+    /// The first key that runs the macro in `slot`.
+    fn key_running(&self, slot: usize) -> Option<Key> {
+        [(Layer::Base, &self.keys), (Layer::Fn, &self.fn_keys)]
+            .into_iter()
+            .flat_map(|(layer, table)| keys::on_layer(layer).map(move |key| (key, table)))
+            .find(|(key, table)| {
+                keys::macro_slot(entry(table, *key)).is_some_and(|s| usize::from(s) == slot)
+            })
+            .map(|(key, _)| key)
+    }
+
     /// One `name hex` line per region.
-    pub fn to_text(&self, info: &DeviceInfo, raw_info: &[u8]) -> String {
+    fn to_text(&self, info: &DeviceInfo, raw_info: &[u8]) -> String {
         let mut text = format!("ak820-backup 1\nfirmware {}\n", info.firmware);
         let mut line = |name: &str, data: &[u8]| {
             text.push_str(name);
@@ -450,7 +555,7 @@ impl Backup {
     }
 
     /// Regions whose contents differ from `other`.
-    pub fn differences(&self, other: &Self) -> Vec<Write> {
+    fn differences(&self, other: &Self) -> Vec<Write> {
         [
             (Write::Settings, self.settings != other.settings),
             (Write::Keys, self.keys != other.keys),
@@ -499,7 +604,7 @@ impl Backup {
     }
 }
 
-pub fn entry(table: &[u8], key: Key) -> Entry {
+fn entry(table: &[u8], key: Key) -> Entry {
     let mut entry = [0; 4];
     entry.copy_from_slice(&table[key.range()]);
     entry
@@ -672,16 +777,96 @@ mod tests {
         assert_eq!(packet[9..12], [7, 0, 0]);
     }
 
+    /// A path for one test's rescue file, removed when dropped.
+    struct Rescue(std::path::PathBuf);
+
+    impl Rescue {
+        fn new(test: &str) -> Self {
+            let name = format!("ak820-{test}-{}", std::process::id());
+            Self(std::env::temp_dir().join(name))
+        }
+    }
+
+    impl Drop for Rescue {
+        fn drop(&mut self) {
+            let _ = fs::remove_file(&self.0);
+        }
+    }
+
+    #[test]
+    fn an_interrupted_macro_change_can_be_repaired() {
+        let rescue = Rescue::new("interrupted");
+        let long = macros::parse(&["text:a longer macro than before"]).unwrap();
+        let change = |keyboard: &Keyboard<UnixDatagram>| {
+            keyboard.set_macro(0, Some(long.clone()), &rescue.0)
+        };
+        // The connection fails once the index is stored but the macros are not.
+        let (result, _, after) = with_fake(
+            memory(),
+            |reply| {
+                if reply[1] == 0x25 && reply[3..5] == [0x90, 1] {
+                    reply[1] = 0;
+                }
+            },
+            change,
+        );
+        let message = result.unwrap_err().to_string();
+        assert!(message.contains("ak820 restore"), "{message}");
+
+        // Another change would make the loss permanent, so it is refused.
+        let (again, requests, mut damaged) = with_fake(after, |_| {}, change);
+        assert!(again.is_err() && requests.is_empty());
+
+        let text = fs::read_to_string(&rescue.0).unwrap();
+        let (_, saved) = Backup::from_text(&text).unwrap();
+        damaged[5][..4].copy_from_slice(&100u32.to_le_bytes()); // no longer readable
+        let (_, _, repaired) = with_fake(
+            damaged,
+            |_| {},
+            |keyboard| {
+                assert!(keyboard.backup(3072).is_err());
+                let regions = keyboard.differences(&saved, 3072).unwrap();
+                assert_eq!(regions, [Write::Macros]);
+                keyboard.restore(Write::Macros, &saved).unwrap();
+                assert!(keyboard.differences(&saved, 3072).unwrap().is_empty());
+            },
+        );
+        assert_eq!(backup_of(repaired), backup_of(memory()));
+    }
+
+    #[test]
+    fn keeps_macros_that_keys_run() {
+        let rescue = Rescue::new("in-use");
+        for (region, name) in [(2, "home"), (6, "fn+home")] {
+            let mut memory = memory();
+            memory[region][416..420].copy_from_slice(&[6, 2, 0, 0]);
+            let (result, requests, _) = with_fake(
+                memory,
+                |_| {},
+                |keyboard| keyboard.set_macro(2, None, &rescue.0),
+            );
+            let message = result.unwrap_err().to_string();
+            assert!(message.starts_with(&format!("{name} runs")), "{message}");
+            assert!(requests.iter().all(|r| r[1] >> 4 == 1));
+        }
+    }
+
     #[test]
     fn setting_a_macro_keeps_the_others() {
+        let rescue = Rescue::new("keeps");
         let old = memory()[5][400..484].to_vec();
         let new = macros::parse(&["ctrl+c"]).unwrap();
         for slot in [0, 99] {
             let (_, _, after) = with_fake(
                 memory(),
                 |_| {},
-                |keyboard| keyboard.set_macro(slot, Some(new.clone()), 3072).unwrap(),
+                |keyboard| {
+                    keyboard
+                        .set_macro(slot, Some(new.clone()), &rescue.0)
+                        .unwrap()
+                },
             );
+            assert!(!rescue.0.exists());
             let mut expected = [(2, old.clone()), (slot, new.clone())];
             expected.sort();
             assert_eq!(backup_of(after).macros, expected);
@@ -690,6 +875,7 @@ mod tests {
 
     #[test]
     fn deletes_and_replaces_macros() {
+        let rescue = Rescue::new("deletes");
         let new = macros::parse(&["a"]).unwrap();
         let (_, _, after) = with_fake(
             memory(),
@@ -700,14 +886,15 @@ mod tests {
         let (_, requests, after) = with_fake(
             after,
             |_| {},
-            |keyboard| keyboard.set_macro(2, None, 3072).unwrap(),
+            |keyboard| keyboard.set_macro(2, None, &rescue.0).unwrap(),
         );
         assert_eq!(after[5][..400], [0; 400]);
-        assert!(requests.iter().all(|r| [0x15, 0x25].contains(&r[1])));
+        assert!(requests.iter().all(|r| r[1] >> 4 == 1 || r[1] == 0x25));
     }
 
     #[test]
     fn refuses_macros_that_do_not_fit() {
+        let rescue = Rescue::new("fit");
         // 400 for the index, 84 for the macro already there, 4 for the header.
         for (events, fits) in [((3072 - 488) / 4, true), ((3072 - 488) / 4 + 1, false)] {
             let mut large = vec![0; 4 + events * 4];
@@ -715,7 +902,7 @@ mod tests {
             let (result, requests, _) = with_fake(
                 memory(),
                 |_| {},
-                |keyboard| keyboard.set_macro(0, Some(large), 3072),
+                |keyboard| keyboard.set_macro(0, Some(large), &rescue.0),
             );
             assert_eq!(result.is_ok(), fits);
             assert_eq!(requests.iter().any(|r| r[1] == 0x25), fits);
@@ -920,6 +1107,58 @@ mod tests {
             assert!(writes.iter().all(|r| r[1] == command));
             assert!(writes[..9].iter().all(|r| r[6] == 0) && writes[9][6] == 1);
         }
+    }
+
+    #[test]
+    fn protects_pairs() {
+        let [a, d, w] = ["a", "d", "w"].map(|name| Key::parse(name).unwrap());
+        let last = keys::pair(a, d, "last").unwrap();
+        let first = keys::pair(a, d, "first").unwrap();
+        let (_, requests, after) = with_fake(
+            memory(),
+            |_| {},
+            |keyboard| {
+                keyboard.pair(a, d, last).unwrap();
+                keyboard.pair(a, d, first).unwrap(); // the mode can change
+                let other = keys::pair(w, a, "last").unwrap();
+                assert!(keyboard.pair(w, a, other).is_err());
+                let error = keyboard.remap(d, None).unwrap_err().to_string();
+                assert_eq!(error, "d is in a pair; first use: unpair d");
+                assert!(keyboard.unpair(w).is_err());
+                assert_eq!(keyboard.unpair(d).unwrap(), [a, d]);
+            },
+        );
+        let mut expected = memory();
+        for key in [a, d] {
+            expected[2][key.range()].copy_from_slice(&key.base_default());
+        }
+        assert_eq!(after, expected);
+        // Only the three accepted changes were written.
+        assert_eq!(requests.iter().filter(|r| r[1] == 0x22).count(), 30);
+    }
+
+    #[test]
+    fn refuses_actions_that_would_not_work() {
+        let (_, requests, _) = with_fake(
+            memory(),
+            |_| {},
+            |keyboard| {
+                let remap = |key: &str, action: &str| {
+                    let action = keys::parse_action(action).unwrap();
+                    keyboard.remap(Key::parse(key).unwrap(), Some(action))
+                };
+                assert!(remap("fn+home", "toggle:c").is_err());
+                let error = remap("home", "macro:4").unwrap_err().to_string();
+                assert_eq!(error, "macro 4 is empty");
+            },
+        );
+        assert!(requests.iter().all(|r| r[1] >> 4 == 1));
+        let (result, ..) = with_fake(
+            memory(),
+            |_| {},
+            |keyboard| keyboard.remap(Key::parse("home").unwrap(), Some([6, 2, 0, 0])),
+        );
+        assert_eq!(result.unwrap().1, [6, 2, 0, 0]);
     }
 
     #[test]

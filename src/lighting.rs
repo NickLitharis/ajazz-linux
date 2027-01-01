@@ -206,6 +206,9 @@ pub struct Lighting([u8; LEN]);
 
 impl From<[u8; LEN]> for Lighting {
     fn from(mut bytes: [u8; LEN]) -> Self {
+        if bytes[EFFECT] == STORED_CUSTOM {
+            bytes[EFFECT] = CUSTOM;
+        }
         bytes[4] = 0xFF;
         bytes[14] = 0xAA;
         bytes[15] = 0x55;
@@ -230,11 +233,7 @@ impl Lighting {
     }
 
     fn effect(&self) -> Option<&'static Effect> {
-        let id = match self.0[EFFECT] {
-            STORED_CUSTOM => CUSTOM,
-            id => id,
-        };
-        EFFECTS.iter().find(|effect| effect.id == id)
+        EFFECTS.iter().find(|effect| effect.id == self.0[EFFECT])
     }
 
     /// Applies `change`, refusing options that the resulting effect does not have.
@@ -442,9 +441,15 @@ mod tests {
         assert_eq!(custom.as_bytes()[EFFECT], 128);
         assert_eq!(custom.to_string(), "custom, brightness 6");
 
-        let mut stored = custom.clone();
-        stored.0[EFFECT] = STORED_CUSTOM;
-        assert!(stored.looks_like(&custom) && stored.shows_key_colors());
+        let mut stored = *custom.as_bytes();
+        stored[EFFECT] = STORED_CUSTOM;
+        let stored = Lighting::from(stored);
+        assert!(stored == custom && stored.shows_key_colors());
+        // The keyboard is sent the number the driver uses, not the one it reports.
+        let dimmed = apply(&stored, "--brightness 3").unwrap();
+        assert_eq!(dimmed.as_bytes()[EFFECT], CUSTOM);
+        let error = apply(&stored, "--speed 3").unwrap_err();
+        assert_eq!(error, "custom has no speed option");
     }
 
     #[test]

@@ -5,7 +5,7 @@ Source: static reading of AJAZZ's official web driver, `layout-classic-BmdWR_Ua.
 Hashes for all 83 saved scripts: [manifest](evidence/web-driver-manifest-20270101.json).
 The scripts are vendor code and are kept outside this repository.
 
-**Tested on the keyboard over USB (2027-01-01):** every read in this document except the default base layer (`1F`). Two full passes returned identical data. The lighting write (`23`) also works: the user saw brightness, colors, effects, off, and waves moving right (0) and left (1). The base-layer key write (`22`) works: the user typed with a remapped key, and the original table was restored. The Fn-layer write (`26`) works: Fn+J changed the volume, and J alone, Fn+Up and Fn+Down kept their functions. The settings write (`21`) works: key delay and sleep time were changed and put back, each confirmed by reading. The per-key color write (`24`) is stored as sent, including the LED IDs and the final `00 00 AA 55`; the user saw the right color on all 81 keys, Fn included. The macro write (`25`) works: keys ran macros once, three times, and repeating until pressed again, with the right text and pauses. Mouse buttons in macros are untested. Tap and hold, toggle, and a pair in mode 4 work as described; the other pair modes are untested. All other write details are from the driver's code only.
+**Tested on the keyboard over USB (2027-01-01):** every read in this document except the default base layer (`1F`). Two full passes returned identical data. The lighting write (`23`) also works: the user saw brightness, colors, effects, off, and waves moving right (0) and left (1). The base-layer key write (`22`) works: the user typed with a remapped key, and the original table was restored. The Fn-layer write (`26`) works: Fn+J changed the volume, and J alone, Fn+Up and Fn+Down kept their functions. The settings write (`21`) works: key delay and sleep time were changed and put back, each confirmed by reading. The per-key color write (`24`) is stored as sent, including the LED IDs and the final `00 00 AA 55`; the user saw the right color on all 81 keys, Fn included. The macro write (`25`) works: keys ran macros once, three times, and repeating until pressed again, with the right text and pauses. Mouse buttons in macros work too. Tap and hold, toggle, and all four pair modes work as described. All other write details are from the driver's code only.
 
 ## Device match
 
@@ -88,7 +88,7 @@ The [real reply](tests/fixtures/device-info-880d.hex) from our keyboard, over US
 
 Lighting payload, 16 bytes: effect, R, G, B, `FF`, secondary R, G, B, color mode, brightness, speed, direction, effect type, 0, `AA`, `55`.
 
-- Effects 1-19 are built in; names and options are in `src/lighting.rs`. Effect 0 is off. Effect 128 shows the per-key colors. The keyboard then reports it as 20; the driver treats 20, 21 and 128 alike as custom.
+- Effects 1-19 are built in; names and options are in `src/lighting.rs`. Effect 0 is off. Effect 128 shows the per-key colors. The keyboard then reports it as 20; the driver treats 20, 21 and 128 alike as custom. Our tool always writes 128.
 - Color mode: 0 is the single R, G, B color, 1 is rainbow. Picking a color sets it to 0.
 - When color mode 1 is written, the keyboard stores white as R, G, B whatever was sent (observed with effect 11).
 - Direction: 0 right, 1 left, 2 up, 3 down. Only effects 10 (up, down), 11, 12, 16 and 18 (left, right) use it. Selecting an effect resets it to 3 for effect 10 and 0 for the others.
@@ -103,7 +103,7 @@ Clock data, 24 bytes: `5A 01 5A`, year without the century, month, day, hour, mi
 
 Sent on usage page `FF67` in reports of 4104 bytes. Header: `AA 50`, packet number (u16), packet count (u16), `50 06`. Then 4096 bytes of data, padded with zeros. The answer is `55 41`.
 
-Data: a 256-byte header, then 128x128 little-endian RGB565 for each frame. Header byte 0 is the number of frames, then one duration per frame in units of 2 ms (255 at most). The driver always sets the last duration to 0 and fills the rest with `FF`. There is no command to read the picture back. Tested with 132 frames (1057 packets), which took 3 minutes; the keyboard takes about 170 ms per packet. Afterwards the screen stayed on the picture until the user pressed Fn+Delete.
+Data: a 256-byte header, then 128x128 little-endian RGB565 for each frame. Header byte 0 is the number of frames, then one duration per frame in units of 2 ms (255 at most, so our tool repeats slower frames). The driver always sets the last duration to 0 and fills the rest with `FF`. There is no command to read the picture back. Tested with 132 frames (1057 packets), which took 3 minutes; the keyboard takes about 170 ms per packet. Afterwards the screen stayed on the picture until the user pressed Fn+Delete.
 
 ### Read sizes and observed contents
 

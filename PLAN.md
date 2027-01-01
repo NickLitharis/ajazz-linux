@@ -25,7 +25,7 @@ Use **Rust** for the protocol implementation, shared keyboard module, CLI, and G
 - An MIT-licensed Rust AK820 Pro project exists, but documents `8009`/`800a`/`fdfd` and excludes `0xFF67` wired firmware. It targets a different firmware family.
 - MIT-licensed `wsclx/ak820pro-modder` documents a family whose HID interfaces match the attached keyboard, and reports that AJAZZ's official web driver lists `880D`. See [FINDINGS.md](FINDINGS.md). The supplied Windows app is probably the wrong reference for this keyboard.
 - REA CLI/MCP 7.2.0, Ghidra 12.2, and JDK 25 are configured. Decompilation of the actual HID sender has passed.
-- Reading the whole configuration and writing lighting work on the keyboard. Brightness was changed and restored on 2027-01-01. No other region has been written.
+- Reading the whole configuration and writing lighting work on the keyboard. Every region in PROTOCOL.md's table has since been written and confirmed over the cable.
 
 Read [FINDINGS.md](FINDINGS.md) for source paths, hashes, addresses, configuration, and evidence limitations. Use [the current-format smoke evidence](evidence/rea-7.2-ghidra-smoke.json) for REA 7.2. The older evidence bundles remain useful as JSON references but cannot be imported into REA 7.2; recreate observations needed for current evidence composition.
 
@@ -133,7 +133,13 @@ For each feature:
 
 ## Immediate next action
 
-The Rust tool has `list`, `info`, `backup`, `restore`, `effects`, `light`, `brightness`, `keys`, `actions` and `key`. The original configuration is saved in `backups/` (not tracked by Git, because macros can contain passwords); screen images are not included. Restoring lighting and the base key layer is proven on the keyboard; restoring other regions is tested only against a fake keyboard. The user confirmed the lighting controls on the keyboard. The user confirmed remapping Home to x on the keyboard, and `restore` put it back. Fn-layer writes, combinations, media and mouse actions are untested on the keyboard. Macros come next. Get the user's approval before the first write to any new region. Physical unplug/reconnect still needs testing to pass the Phase 4 gate.
+The command-line tool covers every feature the official driver offers for this keyboard, tested over the cable; `ak820 --help` lists them. Unplugging and reconnecting is still untested. Next, in this order:
+
+1. Test reading, then writing, over the wireless receiver. Music lighting and screen pictures need the cable.
+2. Build the window app on the same keyboard code.
+3. Package both.
+
+Get the user's approval before the first write to any new region. Backups are in `backups/`, which Git ignores because macros can contain passwords.
 
 ## Inputs that still require user knowledge or a later decision
 
