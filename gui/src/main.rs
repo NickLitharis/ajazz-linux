@@ -8,6 +8,7 @@ mod keyboard_view;
 mod keys_tab;
 mod lighting_tab;
 mod macros_tab;
+mod models;
 mod profiles_tab;
 mod screen_tab;
 mod settings_tab;
@@ -36,7 +37,7 @@ fn main() -> eframe::Result {
         Box::new(|cc| {
             theme::apply(&cc.egui_ctx);
             let worker = worker::Worker::start(cc.egui_ctx.clone());
-            Ok(Box::new(app::App::new(worker)))
+            Ok(Box::new(app::App::new(worker, models::file())))
         }),
     )
 }

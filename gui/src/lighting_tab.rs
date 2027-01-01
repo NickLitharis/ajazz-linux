@@ -1,10 +1,8 @@
 //! Effects, colors for single keys, and music.
 
-use std::ops::RangeInclusive;
-
 use ak820::hidraw::Link;
 use ak820::keys;
-use ak820::lighting::{Change, Color, EFFECTS, Lighting, MAX_BRIGHTNESS};
+use ak820::lighting::{Change, Color, EFFECTS, Lighting, MAX_LEVEL};
 use ak820::session::Snapshot;
 use eframe::egui::{
     Align, Color32, Layout, Role, Sense, Slider, Stroke, Ui, WidgetInfo, ecolor::Hsva, vec2,
@@ -67,7 +65,7 @@ impl App {
         let touched = ui.scope(|ui| {
             // Stays clear while music plays on it.
             ui.set_opacity(1.0);
-            keyboard_view::show(ui, |name, middle| Look {
+            keyboard_view::show(ui, self.model, |name, middle| Look {
                 light: match live {
                     Some(lights) => position(name).and_then(|at| visible(lights[at])),
                     None => still(snapshot, name, middle),
@@ -191,7 +189,7 @@ impl App {
             );
             ui.add_space(4.0);
         }
-        if let Some(level) = level(ui, "Brightness", lighting.brightness(), 0..=MAX_BRIGHTNESS) {
+        if let Some(level) = level(ui, "Brightness", lighting.brightness()) {
             let change = Change {
                 brightness: Some(level),
                 ..Change::default()
@@ -199,7 +197,7 @@ impl App {
             self.change(lighting, change);
         }
         if effect.speed
-            && let Some(level) = level(ui, "Speed", lighting.speed(), 1..=6)
+            && let Some(level) = level(ui, "Speed", lighting.speed())
         {
             let change = Change {
                 speed: Some(level),
@@ -292,14 +290,14 @@ impl App {
 }
 
 /// A slider for brightness or speed. Returns the new level.
-fn level(ui: &mut Ui, name: &str, mut level: u8, range: RangeInclusive<u8>) -> Option<u8> {
+fn level(ui: &mut Ui, name: &str, mut level: u8) -> Option<u8> {
     let slider = ui.horizontal(|ui| {
         let left = ui.cursor().min.x;
         let label = ui.label(name);
         // Puts the sliders below each other.
         ui.add_space(84.0 - (ui.cursor().min.x - left));
         ui.spacing_mut().slider_width = ui.available_width() - 48.0;
-        let slider = Slider::new(&mut level, range);
+        let slider = Slider::new(&mut level, 0..=MAX_LEVEL);
         ui.add(slider).labelled_by(label.id)
     });
     slider.inner.changed().then_some(level)

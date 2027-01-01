@@ -1,5 +1,6 @@
 //! Clicks through the window with a pretend keyboard.
 
+use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, Sender};
 
 use ak820::apps::Apps;
@@ -26,6 +27,10 @@ struct Window {
 
 impl Window {
     fn open(snapshot: Snapshot) -> Self {
+        Self::with_model_file(snapshot, None)
+    }
+
+    fn with_model_file(snapshot: Snapshot, file: Option<PathBuf>) -> Self {
         let mut ends = None;
         let harness = Harness::builder()
             .with_size([1180.0, 820.0])
@@ -33,7 +38,7 @@ impl Window {
                 crate::theme::apply(&cc.egui_ctx);
                 let (worker, tasks, events) = Worker::for_test(cc.egui_ctx.clone());
                 ends = Some((tasks, events));
-                App::new(worker)
+                App::new(worker, file)
             });
         let (tasks, events) = ends.unwrap();
         let mut window = Self {
@@ -593,4 +598,20 @@ fn repairing_macros_asks_first() {
     window.click("Restore backup");
     assert_eq!(window.tasks(), [Task::Restore("/rescue.txt".into())]);
     assert!(window.harness.query_by_label("Restore backup").is_none());
+}
+
+#[test]
+fn remembers_the_keyboard_model() {
+    let folder = std::env::temp_dir().join(format!("ak820-model-{}", std::process::id()));
+    let file = folder.join("model");
+    let open = || Window::with_model_file(snapshot("static"), Some(file.clone()));
+    let mut window = open();
+    assert_eq!(window.harness.state().model.name, "White Purple");
+    window.click("Settings");
+    window.click("Grey Beige Red");
+    assert_eq!(window.harness.state().model.name, "Grey Beige Red");
+    assert_eq!(window.tasks(), [], "the keyboard stays as it is");
+    let reopened = open().harness.state().model.name;
+    std::fs::remove_dir_all(&folder).unwrap();
+    assert_eq!(reopened, "Grey Beige Red");
 }

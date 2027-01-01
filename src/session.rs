@@ -85,7 +85,7 @@ fn rescue_file() -> Result<PathBuf, String> {
 }
 
 /// Our folder in the one `variable` names, or else in `default` in the home folder.
-pub(crate) fn user_folder(variable: &str, default: &str) -> Result<PathBuf, String> {
+pub fn user_folder(variable: &str, default: &str) -> Result<PathBuf, String> {
     let parent = match std::env::var_os(variable).map(PathBuf::from) {
         Some(path) if path.is_absolute() => path,
         _ => std::env::home_dir()
@@ -95,7 +95,7 @@ pub(crate) fn user_folder(variable: &str, default: &str) -> Result<PathBuf, Stri
     Ok(parent.join("ak820"))
 }
 
-pub(crate) fn create_parent(path: &Path) -> Result<(), String> {
+pub fn create_parent(path: &Path) -> Result<(), String> {
     match path.parent() {
         Some(folder) => fs::create_dir_all(folder)
             .map_err(|e| format!("cannot create {}: {e}", folder.display())),

@@ -1,4 +1,4 @@
-//! Sleep timer, response time, clock and backups.
+//! The keyboard's picture, sleep timer, response time, clock and backups.
 
 use ak820::session::Snapshot;
 use ak820::settings::Setting;
@@ -10,6 +10,12 @@ use crate::worker::{Purpose, Task};
 
 impl App {
     pub fn settings_tab(&mut self, ui: &mut Ui, snapshot: &mut Snapshot) {
+        panel(ui, |ui| {
+            ui.label("Your keyboard");
+            hint(ui, "Changes the picture of the keyboard in this window.");
+            ui.add_space(6.0);
+            self.model_picker(ui);
+        });
         let about = "Only works without the cable. Counts from the last key you press.";
         row(ui, "Turn the lights off after", about, |ui, label| {
             let value = &mut snapshot.stored.settings[Setting::Sleep.offset()];

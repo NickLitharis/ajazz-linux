@@ -6,6 +6,7 @@ use eframe::egui::{
     Shape, Stroke, StrokeKind, Ui, Vec2, WidgetInfo, pos2, vec2,
 };
 
+use crate::models::Model;
 use crate::text::pretty;
 use crate::theme;
 
@@ -123,14 +124,12 @@ const SCREEN: (f32, f32) = (15.25, 4.25);
 /// The case around the keys, in pixels.
 const EDGE: f32 = 14.0;
 
-const CASE: Color32 = Color32::from_rgb(0xDD, 0xDC, 0xE8);
-/// Between the keys, where no light shines.
-const GAP: Color32 = Color32::from_rgb(0x5D, 0x5C, 0x78);
 const WHITE: Color32 = Color32::from_rgb(0xFA, 0xFA, 0xFD);
-const LILAC: Color32 = Color32::from_rgb(0xCB, 0xC7, 0xE6);
 const ICE: Color32 = Color32::from_rgb(0xC4, 0xDC, 0xE6);
-const LEGEND: Color32 = Color32::from_rgb(0x4B, 0x47, 0x6B);
-/// Keys that were changed, and the ring around the chosen one.
+/// Darkens the sides of the keycaps and the knob.
+const SHADE: Color32 = Color32::from_rgb(0x4B, 0x47, 0x6B);
+const SCREEN_OFF: Color32 = Color32::from_rgb(0x12, 0x13, 0x1E);
+/// Keys that were changed.
 pub const VIOLET: Color32 = Color32::from_rgb(0x5A, 0x48, 0xD0);
 
 /// Where an arrow key points.
@@ -151,13 +150,40 @@ fn top(row: usize, name: &str) -> f32 {
     row as f32 + space + lower
 }
 
-fn keycap(name: &str, label: &str) -> Color32 {
-    match name {
-        "esc" | "enter" | "space" => ICE,
-        "f5" | "f6" | "f7" | "f8" | "fn" => LILAC,
-        _ if label.chars().count() == 1 || label.starts_with('F') => WHITE,
-        _ => LILAC,
+/// Every key's name, label, corner and width in key units.
+fn places() -> impl Iterator<Item = (&'static str, &'static str, (f32, f32), f32)> {
+    ROWS.iter().enumerate().flat_map(|(row, names)| {
+        let mut right = 0.0;
+        names.iter().filter_map(move |&(name, label, width)| {
+            let x = right;
+            right += width;
+            (!name.is_empty()).then(|| (name, label, (x, top(row, name)), width))
+        })
+    })
+}
+
+/// The case around the keys of a small keyboard, in key units.
+const SMALL_EDGE: f32 = 0.35;
+
+pub fn miniature_height(width: f32) -> f32 {
+    width * (HEIGHT + 2.0 * SMALL_EDGE) / (WIDTH + 2.0 * SMALL_EDGE)
+}
+
+/// Draws a small keyboard without legends that fills `rect`.
+pub fn miniature(painter: &Painter, model: &Model, rect: Rect) {
+    let unit = rect.width() / (WIDTH + 2.0 * SMALL_EDGE);
+    let origin = rect.min + Vec2::splat(SMALL_EDGE * unit);
+    let place = |(x, y): (f32, f32), width: f32| {
+        Rect::from_min_size(origin + vec2(x, y) * unit, vec2(width, 1.0) * unit)
+    };
+    painter.rect_filled(rect, 5.0, model.case);
+    for (name, label, corner, width) in places() {
+        let key = place(corner, width);
+        painter.rect_filled(key, 2.0, model.gap);
+        painter.rect_filled(key.shrink(0.7), 2.0, model.cap(name, label)[0]);
     }
+    draw_knob(painter, model, place(KNOB, 1.0));
+    painter.rect_filled(place(SCREEN, 1.0).shrink(0.7), 2.0, SCREEN_OFF);
 }
 
 pub struct Look {
@@ -202,7 +228,7 @@ fn split(light: Color32) -> (Color32, f32) {
 }
 
 /// Draws every key as `look` says for its name and its middle, from 0 at the left to 1.
-pub fn show(ui: &mut Ui, look: impl Fn(&str, f32) -> Look) -> Touched {
+pub fn show(ui: &mut Ui, model: &Model, look: impl Fn(&str, f32) -> Look) -> Touched {
     let border = 2.0 * EDGE;
     // Leaves the lower half of the window to the controls.
     let high = ui.ctx().content_rect().height() * 0.47;
@@ -219,20 +245,18 @@ pub fn show(ui: &mut Ui, look: impl Fn(&str, f32) -> Look) -> Touched {
 
     let painter = ui.painter().clone();
     let lower = case.translate(vec2(0.0, 4.0));
-    painter.rect_filled(lower, 16.0, CASE.lerp_to_gamma(theme::INK, 0.45));
-    painter.rect_filled(case, 16.0, CASE);
+    painter.rect_filled(lower, 16.0, model.case.lerp_to_gamma(theme::INK, 0.45));
+    painter.rect_filled(case, 16.0, model.case);
+    // Sets a dark case off from the dark window.
+    let rim = Stroke::new(1.0, model.case.lerp_to_gamma(WHITE, 0.2));
+    painter.rect_stroke(case, 16.0, rim, StrokeKind::Inside);
 
-    let mut keys = Vec::with_capacity(81);
-    for (row, names) in ROWS.iter().enumerate() {
-        let mut x = 0.0;
-        for &(name, label, width) in *names {
-            if !name.is_empty() {
-                let look = look(name, (x + width / 2.0) / WIDTH);
-                keys.push((name, label, place((x, top(row, name)), width), look));
-            }
-            x += width;
-        }
-    }
+    let keys: Vec<_> = places()
+        .map(|(name, label, corner, width)| {
+            let look = look(name, (corner.0 + width / 2.0) / WIDTH);
+            (name, label, place(corner, width), look)
+        })
+        .collect();
     // The light spills over the case first, then fills the gaps between the keys.
     let inside = painter.with_clip_rect(case.intersect(ui.clip_rect()));
     for (.., rect, look) in &keys {
@@ -250,7 +274,9 @@ pub fn show(ui: &mut Ui, look: impl Fn(&str, f32) -> Look) -> Touched {
         let gap = look
             .light
             .map(split)
-            .map_or(GAP, |(color, strength)| GAP.lerp_to_gamma(color, strength));
+            .map_or(model.gap, |(color, strength)| {
+                model.gap.lerp_to_gamma(color, strength)
+            });
         painter.rect_filled(rect.expand(0.5), 5.0, gap);
     }
 
@@ -274,23 +300,31 @@ pub fn show(ui: &mut Ui, look: impl Fn(&str, f32) -> Look) -> Touched {
             touched.pressed = Some(name);
         }
         let hovered = response.hovered() && look.enabled;
-        draw_key(&painter, name, label, rect, &look, hovered);
+        draw_key(&painter, model, (name, label), rect, &look, hovered);
         if look.selected || response.has_focus() {
-            let stroke = Stroke::new(3.0, VIOLET);
+            let stroke = Stroke::new(3.0, model.ring);
             painter.rect_stroke(rect, 6.0, stroke, StrokeKind::Middle);
         }
         if !look.note.is_empty() {
             response.on_hover_text(look.note);
         }
     }
-    draw_knob(&painter, place(KNOB, 1.0));
+    draw_knob(&painter, model, place(KNOB, 1.0));
     touched.screen = little_screen(ui, place(SCREEN, 1.0));
     touched
 }
 
-fn draw_key(painter: &Painter, name: &str, label: &str, rect: Rect, look: &Look, hovered: bool) {
-    let mut tone = look.fill.unwrap_or_else(|| keycap(name, label));
-    let mut ink = if look.fill.is_some() { WHITE } else { LEGEND };
+fn draw_key(
+    painter: &Painter,
+    model: &Model,
+    (name, label): (&str, &str),
+    rect: Rect,
+    look: &Look,
+    hovered: bool,
+) {
+    let [mut tone, mut ink] = look
+        .fill
+        .map_or_else(|| model.cap(name, label), |fill| [fill, WHITE]);
     if let Some((color, strength)) = look.light.map(split) {
         tone = tone.lerp_to_gamma(color, 0.4 * strength);
     }
@@ -298,12 +332,12 @@ fn draw_key(painter: &Painter, name: &str, label: &str, rect: Rect, look: &Look,
         tone = tone.lerp_to_gamma(theme::INK, 0.12);
     }
     if !look.enabled {
-        tone = tone.lerp_to_gamma(CASE, 0.7);
-        ink = ink.lerp_to_gamma(CASE, 0.6);
+        tone = tone.lerp_to_gamma(model.case, 0.7);
+        ink = ink.lerp_to_gamma(model.case, 0.6);
     }
     let unit = rect.height();
     let cap = rect.shrink(1.5);
-    painter.rect_filled(cap, 5.0, tone.lerp_to_gamma(LEGEND, 0.2));
+    painter.rect_filled(cap, 5.0, tone.lerp_to_gamma(SHADE, 0.2));
     // The top is smaller than the foot, and sits toward the back.
     let side = unit * 0.07;
     let face = Rect::from_min_max(
@@ -338,12 +372,13 @@ fn draw_key(painter: &Painter, name: &str, label: &str, rect: Rect, look: &Look,
     painter.galley(pos2(face.center().x, top), galley, ink);
 }
 
-fn draw_knob(painter: &Painter, rect: Rect) {
+fn draw_knob(painter: &Painter, model: &Model, rect: Rect) {
     let (middle, radius) = (rect.center(), rect.width() * 0.48);
-    let shade = CASE.lerp_to_gamma(LEGEND, 0.35);
+    let [top, line] = model.knob;
+    let shade = model.case.lerp_to_gamma(SHADE, 0.35);
     painter.circle_filled(middle + vec2(0.0, 2.0), radius, shade);
-    painter.circle_filled(middle, radius, WHITE);
-    painter.circle_stroke(middle, radius * 0.82, Stroke::new(1.0, CASE));
+    painter.circle_filled(middle, radius, top);
+    painter.circle_stroke(middle, radius * 0.82, Stroke::new(1.0, line));
 }
 
 /// Returns whether it was clicked.
@@ -353,7 +388,7 @@ fn little_screen(ui: &Ui, rect: Rect) -> bool {
     let text = "Change the screen's picture";
     response.widget_info(|| WidgetInfo::labeled(Role::Button, ui.is_enabled(), text));
     let painter = ui.painter();
-    painter.rect_filled(rect, 5.0, Color32::from_rgb(0x12, 0x13, 0x1E));
+    painter.rect_filled(rect, 5.0, SCREEN_OFF);
     let lit = response.hovered() || response.has_focus();
     let color = if lit { theme::LAVENDER } else { ICE };
     let (middle, radius) = (rect.center(), rect.width() * 0.27);

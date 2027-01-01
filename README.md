@@ -41,6 +41,8 @@ Showing music on the keys also needs `parec`, from the package `pulseaudio-utils
 
 Open AK820 Pro from the applications menu, or run `ak820-gui`. Before you change anything, choose Save backup in Settings.
 
+If your keyboard is not the white and purple one, choose yours in Settings, so that the window shows the right colors.
+
 The command-line tool does the same things:
 
 ```sh

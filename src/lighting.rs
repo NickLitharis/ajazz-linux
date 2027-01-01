@@ -10,8 +10,9 @@ const BRIGHTNESS: usize = 9;
 const SPEED: usize = 10;
 const DIRECTION: usize = 11;
 
-/// The keyboard has levels 1 to 6, where 1 is dark. We show them as 0 to 5.
-pub const MAX_BRIGHTNESS: u8 = 5;
+/// The highest brightness and speed. The keyboard counts from 1 to 6, but its brightness 1 is
+/// dark, so we count both from 0 to 5.
+pub const MAX_LEVEL: u8 = 5;
 
 const OFF: u8 = 0;
 const CUSTOM: u8 = 128;
@@ -126,8 +127,9 @@ pub struct Change {
     /// An effect name, or `off`.
     pub effect: Option<String>,
     pub color: Option<Color>,
-    /// Up to `MAX_BRIGHTNESS`.
+    /// Up to `MAX_LEVEL`.
     pub brightness: Option<u8>,
+    /// Up to `MAX_LEVEL`.
     pub speed: Option<u8>,
     pub direction: Option<Direction>,
 }
@@ -145,7 +147,7 @@ impl Change {
             let mut value = || args.next().copied().ok_or(format!("{arg} needs a value"));
             match arg {
                 "--color" => set(&mut change.color, arg, parse_color(value()?)?)?,
-                "--brightness" => set(&mut change.brightness, arg, parse_brightness(value()?)?)?,
+                "--brightness" => set(&mut change.brightness, arg, parse_level(arg, value()?)?)?,
                 "--speed" => set(&mut change.speed, arg, parse_level(arg, value()?)?)?,
                 "--direction" => set(&mut change.direction, arg, parse_direction(value()?)?)?,
                 _ => return Err(format!("unknown option {arg}")),
@@ -186,17 +188,10 @@ pub fn parse_key_color(text: &str) -> Result<[u8; 3], String> {
     }
 }
 
-fn parse_brightness(text: &str) -> Result<u8, String> {
-    match text.parse() {
-        Ok(level @ 0..=MAX_BRIGHTNESS) => Ok(level),
-        _ => Err(format!("--brightness must be 0 to 5, not {text}")),
-    }
-}
-
 fn parse_level(name: &str, text: &str) -> Result<u8, String> {
     match text.parse() {
-        Ok(level @ 1..=6) => Ok(level),
-        _ => Err(format!("{name} must be 1 to 6, not {text}")),
+        Ok(level @ 0..=MAX_LEVEL) => Ok(level),
+        _ => Err(format!("{name} must be 0 to {MAX_LEVEL}, not {text}")),
     }
 }
 
@@ -262,13 +257,14 @@ impl Lighting {
         self.0[RAINBOW] != 0
     }
 
-    /// From 0, which is dark, to `MAX_BRIGHTNESS`.
+    /// From 0, which is dark, to `MAX_LEVEL`.
     pub fn brightness(&self) -> u8 {
         self.0[BRIGHTNESS].saturating_sub(1)
     }
 
+    /// From 0, which is slowest, to `MAX_LEVEL`.
     pub fn speed(&self) -> u8 {
-        self.0[SPEED]
+        self.0[SPEED].saturating_sub(1)
     }
 
     pub fn direction(&self) -> Option<Direction> {
@@ -329,7 +325,7 @@ impl Lighting {
             if !effect.speed {
                 return Err(unsupported("speed"));
             }
-            bytes[SPEED] = level;
+            bytes[SPEED] = level + 1;
         }
         if let Some(direction) = change.direction {
             if !effect.directions.contains(&direction) {
@@ -362,7 +358,7 @@ impl fmt::Display for Lighting {
         }
         write!(f, ", brightness {}", self.brightness())?;
         if effect.speed {
-            write!(f, ", speed {}", bytes[SPEED])?;
+            write!(f, ", speed {}", self.speed())?;
         }
         if !effect.directions.is_empty() {
             match effect
@@ -397,13 +393,13 @@ mod tests {
     fn describes_the_original_lighting() {
         assert_eq!(
             original().to_string(),
-            "waves, rainbow, brightness 5, speed 3, direction right"
+            "waves, rainbow, brightness 5, speed 2, direction right"
         );
     }
 
     #[test]
     fn sets_every_field() {
-        let args = "waves --color ff8001 --brightness 1 --speed 5 --direction left";
+        let args = "waves --color ff8001 --brightness 1 --speed 4 --direction left";
         let new = apply(&original(), args).unwrap();
         assert_eq!(
             new.as_bytes(),
@@ -413,7 +409,7 @@ mod tests {
         );
         assert_eq!(
             new.to_string(),
-            "waves, color ff8001, brightness 1, speed 5, direction left"
+            "waves, color ff8001, brightness 1, speed 4, direction left"
         );
     }
 
@@ -428,7 +424,7 @@ mod tests {
 
     #[test]
     fn options_alone_keep_the_effect_and_other_fields() {
-        let new = apply(&original(), "--speed 1").unwrap();
+        let new = apply(&original(), "--speed 0").unwrap();
         let mut expected = *original().as_bytes();
         expected[SPEED] = 1;
         assert_eq!(new.as_bytes(), &expected);
@@ -527,8 +523,8 @@ mod tests {
             "disco",
             "waves static",
             "--speed",
-            "--speed 0",
-            "--speed 7",
+            "--speed -1",
+            "--speed 6",
             "--brightness -1",
             "--brightness 6",
             "--speed 2 --speed 3",

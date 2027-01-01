@@ -16,6 +16,7 @@ use crate::keyboard_view::{self, Look};
 use crate::keys_tab::KeysTab;
 use crate::lighting_tab::LightingTab;
 use crate::macros_tab::MacrosTab;
+use crate::models::{self, Model};
 use crate::profiles_tab::ProfilesTab;
 use crate::screen_tab::ScreenTab;
 use crate::text::sentence;
@@ -52,6 +53,10 @@ pub enum Busy {
 
 pub struct App {
     pub worker: Worker,
+    /// How to draw the keyboard.
+    pub model: &'static Model,
+    /// Remembers the model.
+    pub model_file: Option<PathBuf>,
     /// What the keyboard holds, or the reason why that is unknown.
     pub snapshot: Result<Box<Snapshot>, String>,
     /// Tasks that have not ended.
@@ -75,9 +80,13 @@ pub struct App {
 }
 
 impl App {
-    pub fn new(worker: Worker) -> Self {
+    pub fn new(worker: Worker, model_file: Option<PathBuf>) -> Self {
         let mut app = Self {
             worker,
+            model: model_file
+                .as_deref()
+                .map_or(&models::MODELS[0], models::chosen),
+            model_file,
             snapshot: Err(String::new()),
             pending: 0,
             busy: None,
@@ -369,7 +378,7 @@ impl App {
         ui.scope(|ui| {
             ui.disable();
             ui.set_opacity(0.3);
-            keyboard_view::show(ui, |_, _| Look::default());
+            keyboard_view::show(ui, self.model, |_, _| Look::default());
         });
         ui.add_space(24.0);
         ui.vertical_centered(|ui| {

@@ -235,7 +235,7 @@ impl App {
         });
         self.keys.switch(layer, snapshot);
         let selected = self.keys.chosen.as_ref().map(|(key, ..)| *key);
-        let touched = keyboard_view::show(ui, |name, _| {
+        let touched = keyboard_view::show(ui, self.model, |name, _| {
             let Some(key) = find(name, layer) else {
                 return Look {
                     enabled: false,

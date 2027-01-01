@@ -31,7 +31,7 @@ Usage: ak820 <command>
   effects         List the lighting effects and the options each one has.
   light           Show the current lighting.
   light [effect | off] [--color <rrggbb | rainbow>] [--brightness <0-5>]
-        [--speed <1-6>] [--direction <right | left | up | down>]
+        [--speed <0-5>] [--direction <right | left | up | down>]
                   Change the lighting. Anything you leave out stays as it is.
   brightness <0-5>
                   Short for: light --brightness <0-5>. 0 is dark.
