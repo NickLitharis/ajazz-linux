@@ -164,6 +164,26 @@ fn a_key_can_run_a_macro() {
 }
 
 #[test]
+fn a_macro_can_move_to_fn_before_saving() {
+    let mut window = Window::open(snapshot("breathing"));
+    window.click("Keys");
+    window.click("T");
+    window.click("Macro");
+    window.click("Fn + T");
+    window.click("Save key");
+    let key = Key::parse("fn+t").unwrap();
+    let entry = keys::parse_action("macro:1").unwrap();
+    assert_eq!(window.tasks(), [Task::Remap(key, Some(entry))]);
+
+    // An action that does not work with Fn does not come along.
+    window.click("T alone");
+    window.click("Stay pressed");
+    window.click("Together with Fn");
+    assert!(window.harness.query_by_label("Stay pressed").is_none());
+    assert_eq!(window.tasks(), []);
+}
+
+#[test]
 fn a_searched_action_can_be_chosen() {
     let mut window = Window::open(snapshot("breathing"));
     window.click("Keys");

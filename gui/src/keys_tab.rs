@@ -24,6 +24,12 @@ enum Kind {
     Pair,
 }
 
+impl Kind {
+    fn is_base_only(self) -> bool {
+        matches!(self, Kind::TapHold | Kind::Toggle | Kind::Pair)
+    }
+}
+
 const KINDS: [(Kind, &str); 6] = [
     (Kind::Single, "One action"),
     (Kind::Combination, "Combination"),
@@ -48,6 +54,7 @@ enum Repeat {
 }
 
 /// An action being put together. Each kind keeps its own choices.
+#[derive(PartialEq)]
 struct Draft {
     kind: Kind,
     single: String,
@@ -172,6 +179,28 @@ impl Default for KeysTab {
     }
 }
 
+impl KeysTab {
+    /// Keeps the chosen key, and its new action unless it only works without Fn.
+    fn switch(&mut self, layer: Layer, snapshot: &Snapshot) {
+        if layer == self.layer {
+            return;
+        }
+        self.layer = layer;
+        self.chosen = self.chosen.take().and_then(|(key, shown, draft)| {
+            let name = key.to_string();
+            let key = find(name.strip_prefix("fn+").unwrap_or(&name), layer)?;
+            let entry = snapshot.stored.entry(key);
+            let untouched = draft == Draft::new(shown);
+            let possible = layer == Layer::Base || !draft.kind.is_base_only();
+            let draft = match possible && !untouched && keys::paired(entry).is_none() {
+                true => draft,
+                false => Draft::new(entry),
+            };
+            Some((key, entry, draft))
+        });
+    }
+}
+
 fn find(name: &str, layer: Layer) -> Option<Key> {
     match layer {
         Layer::Base => Key::parse(name),
@@ -199,15 +228,12 @@ fn full_name(key: Key) -> String {
 
 impl App {
     pub fn keys_tab(&mut self, ui: &mut Ui, snapshot: &Snapshot) {
+        let mut layer = self.keys.layer;
         choices(ui, |ui| {
-            let before = self.keys.layer;
-            ui.selectable_value(&mut self.keys.layer, Layer::Base, "Key alone");
-            ui.selectable_value(&mut self.keys.layer, Layer::Fn, "Together with Fn");
-            if self.keys.layer != before {
-                self.keys.chosen = None;
-            }
+            ui.selectable_value(&mut layer, Layer::Base, "Key alone");
+            ui.selectable_value(&mut layer, Layer::Fn, "Together with Fn");
         });
-        let layer = self.keys.layer;
+        self.keys.switch(layer, snapshot);
         let selected = self.keys.chosen.as_ref().map(|(key, ..)| *key);
         let touched = keyboard_view::show(ui, |name, _| {
             let Some(key) = find(name, layer) else {
@@ -247,14 +273,33 @@ impl App {
         if entry != shown {
             draft = Draft::new(entry);
         }
-        panel(ui, |ui| self.key_editor(ui, snapshot, key, &mut draft));
+        panel(ui, |ui| {
+            self.key_editor(ui, snapshot, key, &mut draft, &mut layer);
+        });
         self.keys.chosen = Some((key, entry, draft));
+        self.keys.switch(layer, snapshot);
     }
 
-    fn key_editor(&mut self, ui: &mut Ui, snapshot: &Snapshot, key: Key, draft: &mut Draft) {
+    fn key_editor(
+        &mut self,
+        ui: &mut Ui,
+        snapshot: &Snapshot,
+        key: Key,
+        draft: &mut Draft,
+        layer: &mut Layer,
+    ) {
         let entry = snapshot.stored.entry(key);
         ui.horizontal(|ui| {
-            ui.heading(full_name(key));
+            ui.heading("When you press");
+            let name = full_name(key);
+            let name = name.strip_prefix("Fn + ").unwrap_or(&name);
+            let has_fn = find(&key.to_string().replace("fn+", ""), Layer::Fn).is_some();
+            choices(ui, |ui| {
+                ui.selectable_value(layer, Layer::Base, format!("{name} alone"));
+                ui.add_enabled_ui(has_fn, |ui| {
+                    ui.selectable_value(layer, Layer::Fn, format!("Fn + {name}"));
+                });
+            });
             hint(
                 ui,
                 match is_changed(snapshot, key) {
@@ -272,8 +317,7 @@ impl App {
         }
         choices(ui, |ui| {
             for (kind, name) in KINDS {
-                let base_only = matches!(kind, Kind::TapHold | Kind::Toggle | Kind::Pair);
-                if key.layer == Layer::Base || !base_only {
+                if key.layer == Layer::Base || !kind.is_base_only() {
                     ui.selectable_value(&mut draft.kind, kind, name);
                 }
             }

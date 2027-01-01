@@ -144,6 +144,7 @@ Key entries, 4 bytes each (names and positions are in `src/keys.rs`):
 
 - A layer is written whole, in ten frames. The driver writes zeros for keys it has not changed; our tool writes back what it read.
 - The Fn key itself, and Fn with F1-F12, cannot be remapped.
+- Macros (modes 0 and 1) and F14 work on the Fn layer: the user pressed Fn+J, Fn+K and Fn+L.
 - The driver offers tap and hold, toggle and pairs on the base layer only. Its `CB` is the combination above.
 - Our keyboard's base layer equals the standard layout, and its Fn layer equals the factory defaults (`1C`), except entry 127, which holds `00 00 AA 55` in the stored tables.
 - Fn entry 25 (the 9 key) holds `FE FF D9 FF`, also in the factory defaults. Its meaning is unknown.
