@@ -13,6 +13,7 @@ The scripts are vendor code and are kept outside this repository.
 - That entry enables key remapping, lighting, macros, advanced keys (`SOCD`, `MT`, `TGL`, `CB`), screen, and settings. Screen: 128x128. Brightness and speed: 1-6. Fn-layer editing is disabled for F1-F12.
 - The receiver, `0c45:fefa` / `2.4G Dongle`, has many entries. The one with our keyboard's image (`AK820_0d.png`) has no screen page.
 - The control interface is the one exposing usage page `FF68`, `FF80`, `FF60`, `FF00`, `FF01`, or `FF1B`: `FF68` on our keyboard, `FF60` on the receiver. `FF67` is opened separately.
+- The receiver takes the same requests as the cable. Tested with the cable unplugged: all reads, and the settings (`21`), key (`22`), lighting (`23`) and macro (`25`) writes, several times each without an error. Per-key colors, the Fn layer and the clock are untested there.
 
 Select hidraw nodes by usage page. Node numbers change between boots.
 

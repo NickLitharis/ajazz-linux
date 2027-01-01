@@ -133,9 +133,9 @@ For each feature:
 
 ## Immediate next action
 
-The command-line tool covers every feature the official driver offers for this keyboard, tested over the cable; `ak820 --help` lists them. Unplugging and reconnecting is still untested. Next, in this order:
+The command-line tool covers every feature the official driver offers for this keyboard, tested over the cable; `ak820 --help` lists them. Reading and the main changes also work over the wireless receiver; music lighting and screen pictures need the cable. Next, in this order:
 
-1. Test reading, then writing, over the wireless receiver. Music lighting and screen pictures need the cable.
+1. Plug the cable back in and check that everything still works.
 2. Build the window app on the same keyboard code.
 3. Package both.
 
