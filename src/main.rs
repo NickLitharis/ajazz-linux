@@ -5,13 +5,16 @@ mod keyboard;
 mod keys;
 mod lighting;
 mod macros;
+mod music;
 mod protocol;
+mod screen;
 mod settings;
 
 use std::fs::{File, OpenOptions};
-use std::io::Write;
+use std::io::{Read, Write};
 use std::os::unix::fs::OpenOptionsExt;
-use std::process::ExitCode;
+use std::path::Path;
+use std::process::{Command, ExitCode, Stdio};
 
 use keyboard::{Backup, Keyboard};
 use keys::{Entry, Key, Layer};
@@ -59,6 +62,11 @@ Usage: ak820 <command>
                   for moving in games: pair a d last
   unpair <key>    Put back a key and its partner.
 
+  music [color]   Show playing sound as bars on the keys, until you press Ctrl+C.
+  screen <file>   Show a picture or GIF on the screen. This replaces the stored
+                  one, which cannot be read back. Long GIFs take up to 3 minutes.
+  clock           Set the screen's clock to this computer's time.
+
   macros          Show the stored macros.
   macro <1-100> <step>...
                   Store a macro. Anyone who uses the keyboard can read its
@@ -100,6 +108,10 @@ fn main() -> ExitCode {
         ["key", name, action] => remap(name, action),
         ["pair", first, second, mode] => pair(first, second, mode),
         ["unpair", name] => unpair(name),
+        ["clock"] => set_clock(),
+        ["screen", path] => set_screen(path),
+        ["music"] => music(None),
+        ["music", color] => music(Some(color)),
         ["macros"] => list_macros(),
         ["macro", number, "clear"] => set_macro(number, None),
         ["macro", number, ref steps @ ..] if !steps.is_empty() => set_macro(number, Some(steps)),
@@ -377,6 +389,70 @@ fn color_keys(names: &[&str], color: &str) -> Result<(), String> {
         println!("to see them, run: ak820 light custom");
     }
     Ok(())
+}
+
+/// Sets the keyboard's clock to this computer's local time.
+fn set_clock() -> Result<(), String> {
+    // The standard library has no time zones.
+    let output = Command::new("date")
+        .arg("+%y %m %d %H %M %S %w")
+        .output()
+        .map_err(|e| format!("cannot run date: {e}"))?;
+    let text = String::from_utf8_lossy(&output.stdout);
+    let parts: Vec<u8> = text.split_whitespace().flat_map(str::parse).collect();
+    let time: [u8; 7] = parts
+        .try_into()
+        .map_err(|_| format!("unexpected answer from date: {text:?}"))?;
+    open_keyboard()?
+        .set_clock(time)
+        .map_err(|e| e.to_string())?;
+    println!("clock set");
+    Ok(())
+}
+
+fn set_screen(path: &str) -> Result<(), String> {
+    let found = find_interfaces()?;
+    let Some(interface) = found.iter().find(|interface| interface.is_screen()) else {
+        return Err("the screen can only be changed through the USB cable".into());
+    };
+    let (info, _) = open_keyboard()?.device_info().map_err(|e| e.to_string())?;
+    let data = screen::load(Path::new(path), info.screen_max_frames.into())?;
+    let device = hidraw::open(interface)
+        .map_err(|e| format!("cannot open {}: {e}", interface.node.display()))?;
+    keyboard::send_picture(&device, &data, |sent, count| {
+        eprint!("\rsending {}%", u32::from(sent) * 100 / u32::from(count));
+    })
+    .map_err(|e| format!("{e}\nThe picture is incomplete. Run the command again."))?;
+    eprintln!();
+    println!("frames sent: {}", data[0]);
+    Ok(())
+}
+
+/// Shows the computer's sound on the keys until the user presses Ctrl+C.
+fn music(color: Option<&str>) -> Result<(), String> {
+    let color = color.map(lighting::parse_key_color).transpose()?;
+    let keyboard = open_keyboard()?;
+    let mut recorder = Command::new("parec")
+        .args(["--device=@DEFAULT_MONITOR@", "--format=float32le"])
+        .args(["--channels=1", "--latency-msec=20"])
+        .arg(format!("--rate={}", music::SAMPLE_RATE))
+        .stdout(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("cannot run parec (package pulseaudio-utils): {e}"))?;
+    let mut sound = recorder.stdout.take().expect("stdout is piped");
+    println!("showing music; press Ctrl+C to stop");
+    let mut visualizer = music::Visualizer::new(color);
+    let mut bytes = vec![0; music::HOP * 4];
+    loop {
+        sound
+            .read_exact(&mut bytes)
+            .map_err(|e| format!("the sound recording stopped: {e}"))?;
+        let (samples, _) = bytes.as_chunks::<4>();
+        let samples: Vec<f32> = samples.iter().map(|b| f32::from_le_bytes(*b)).collect();
+        keyboard
+            .show_lights(&visualizer.update(&samples))
+            .map_err(|e| e.to_string())?;
+    }
 }
 
 fn settings() -> Result<(), String> {

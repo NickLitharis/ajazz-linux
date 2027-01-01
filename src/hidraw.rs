@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::io::Errno;
 
-use crate::protocol::{FRAME_LEN, is_response};
+use crate::protocol::{FRAME_LEN, SCREEN_PACKET_LEN, is_response};
 
 const KEYBOARD: (u16, u16) = (0x0C45, 0x880D);
 const RECEIVER: (u16, u16) = (0x0C45, 0xFEFA);
@@ -51,6 +51,13 @@ pub struct Interface {
 impl Interface {
     pub fn is_control(&self) -> bool {
         self.usage_page == Some(self.link.control_usage_page()) && self.output_bytes == FRAME_LEN
+    }
+
+    /// The interface that receives pictures, which only the cable has.
+    pub fn is_screen(&self) -> bool {
+        self.link == Link::Cable
+            && self.usage_page == Some(0xFF67)
+            && self.output_bytes == SCREEN_PACKET_LEN
     }
 }
 
@@ -154,14 +161,16 @@ pub fn open(interface: &Interface) -> io::Result<File> {
         .open(&interface.node)
 }
 
-/// Sends `frame` exactly once and waits for the matching response.
+/// Sends `frame` exactly once and waits for a response to command `expected`.
 pub fn transact(
     device: impl AsFd,
-    frame: &[u8; FRAME_LEN],
+    frame: &[u8],
+    expected: u8,
     timeout: Duration,
 ) -> io::Result<Vec<u8>> {
-    let mut report = [0; FRAME_LEN + 1]; // leading byte is report ID 0
-    report[1..].copy_from_slice(frame);
+    let mut report = Vec::with_capacity(frame.len() + 1);
+    report.push(0); // report ID
+    report.extend_from_slice(frame);
     let written = rustix::io::write(&device, &report)?;
     if written != report.len() {
         return Err(io::Error::new(io::ErrorKind::WriteZero, "incomplete write"));
@@ -191,7 +200,7 @@ pub fn transact(
                     "the keyboard disconnected",
                 ));
             }
-            Ok(len) if is_response(&buffer[..len], frame[1]) => return Ok(buffer[..len].to_vec()),
+            Ok(len) if is_response(&buffer[..len], expected) => return Ok(buffer[..len].to_vec()),
             Ok(_) | Err(Errno::AGAIN | Errno::INTR) => {}
             Err(error) => return Err(error.into()),
         }
@@ -289,6 +298,7 @@ mod tests {
         fs::remove_dir_all(&root).unwrap();
         let found = found.unwrap();
         assert_eq!(found.len(), 2);
+        assert_eq!(found.iter().filter(|i| i.is_screen()).count(), 1);
         let control: Vec<_> = found.iter().filter(|i| i.is_control()).collect();
         assert_eq!(control.len(), 1);
         assert_eq!(control[0].node, Path::new("/dev/hidraw2"));
@@ -301,7 +311,7 @@ mod tests {
         keyboard.send(&[0x55, 0xFA, 1]).unwrap();
         keyboard.send(&[0x55, 0x10, 48]).unwrap();
         let request = device_info_request();
-        let response = transact(&host, &request, Duration::from_secs(1)).unwrap();
+        let response = transact(&host, &request, 0x10, Duration::from_secs(1)).unwrap();
         assert_eq!(response, [0x55, 0x10, 48]);
 
         let mut sent = [0; 128];
@@ -316,7 +326,13 @@ mod tests {
     fn times_out_without_resending() {
         let (host, keyboard) = UnixDatagram::pair().unwrap();
         keyboard.send(&[0x55, 0xFA]).unwrap();
-        let error = transact(&host, &device_info_request(), Duration::from_millis(30)).unwrap_err();
+        let error = transact(
+            &host,
+            &device_info_request(),
+            0x10,
+            Duration::from_millis(30),
+        )
+        .unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::TimedOut);
         let mut sent = [0; 128];
         keyboard.recv(&mut sent).unwrap();
@@ -328,6 +344,6 @@ mod tests {
     fn reports_disconnection() {
         let (host, keyboard) = UnixDatagram::pair().unwrap();
         drop(keyboard);
-        assert!(transact(&host, &device_info_request(), Duration::from_secs(1)).is_err());
+        assert!(transact(&host, &device_info_request(), 0x10, Duration::from_secs(1)).is_err());
     }
 }

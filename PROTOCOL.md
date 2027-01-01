@@ -93,6 +93,18 @@ Lighting payload, 16 bytes: effect, R, G, B, `FF`, secondary R, G, B, color mode
 - When color mode 1 is written, the keyboard stores white as R, G, B whatever was sent (observed with effect 11).
 - Direction: 0 right, 1 left, 2 up, 3 down. Only effects 10 (up, down), 11, 12, 16 and 18 (left, right) use it. Selecting an effect resets it to 3 for effect 10 and 0 for the others.
 
+### Live lights (`32`) and clock (`34`)
+
+The driver streams music lighting with `32` over USB. The data is position, R, G, B for each light, in the usual addressed 56-byte frames. Byte 5 of the last frame is a sound level used only by other models; ours sends 0. Tested at 30 pictures a second. The keyboard returns to its stored lighting by itself when the stream stops.
+
+Clock data, 24 bytes: `5A 01 5A`, year without the century, month, day, hour, minute, second, weekday (Sunday is 0), zeros. The driver sends it whenever a keyboard with a screen connects.
+
+### Screen picture (`50`)
+
+Sent on usage page `FF67` in reports of 4104 bytes. Header: `AA 50`, packet number (u16), packet count (u16), `50 06`. Then 4096 bytes of data, padded with zeros. The answer is `55 41`.
+
+Data: a 256-byte header, then 128x128 little-endian RGB565 for each frame. Header byte 0 is the number of frames, then one duration per frame in units of 2 ms (255 at most). The driver always sets the last duration to 0 and fills the rest with `FF`. There is no command to read the picture back. Tested with 132 frames (1057 packets), which took 3 minutes; the keyboard takes about 170 ms per packet.
+
 ### Read sizes and observed contents
 
 | Region | Bytes | Layout and what our keyboard held |

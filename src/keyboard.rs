@@ -10,11 +10,16 @@ use crate::hidraw::transact;
 use crate::keys::{Entry, Key, Layer};
 use crate::lighting::Lighting;
 use crate::macros;
-use crate::protocol::{CHUNK_LEN, DeviceInfo, Read, Write, payload, request, write_request};
+use crate::protocol::{
+    CHUNK_LEN, DeviceInfo, FRAME_LEN, Live, Read, SCREEN_CHUNK_LEN, SCREEN_RESPONSE, Write,
+    live_request, payload, request, screen_packet, write_request,
+};
 use crate::settings::Setting;
 
 const READ_TIMEOUT: Duration = Duration::from_millis(500);
 const WRITE_TIMEOUT: Duration = Duration::from_secs(2);
+/// Storing a picture can be slow, so this is longer than the official driver's 2 seconds.
+const SCREEN_TIMEOUT: Duration = Duration::from_secs(5);
 const MACRO_INDEX_LEN: usize = 400;
 const KEY_TABLE_LEN: usize = 512;
 const SETTINGS_LEN: usize = 56;
@@ -152,7 +157,8 @@ impl<D: AsFd> Keyboard<D> {
             let context = |e: io::Error| {
                 io::Error::new(e.kind(), format!("reading {command:?} at {at:#x}: {e}"))
             };
-            let response = transact(&self.0, &frame, READ_TIMEOUT).map_err(context)?;
+            let response =
+                transact(&self.0, &frame, command as u8, READ_TIMEOUT).map_err(context)?;
             let part = payload(&frame, &response).ok_or_else(|| {
                 let header = &response[..response.len().min(8)];
                 context(invalid(format!("unexpected reply header {header:02x?}")))
@@ -322,12 +328,52 @@ impl<D: AsFd> Keyboard<D> {
         for (i, chunk) in data.chunks(CHUNK_LEN).enumerate() {
             let at = address + (i * CHUNK_LEN) as u16;
             let frame = write_request(command, at, chunk, commit && i + 1 == count);
-            transact(&self.0, &frame, WRITE_TIMEOUT).map_err(|e| {
+            self.send(&frame).map_err(|e| {
                 io::Error::new(e.kind(), format!("writing {command:?} at {at:#x}: {e}"))
             })?;
         }
         Ok(())
     }
+
+    fn send(&self, frame: &[u8; FRAME_LEN]) -> io::Result<()> {
+        transact(&self.0, frame, frame[1], WRITE_TIMEOUT).map(drop)
+    }
+
+    /// Shows colors for a moment without storing them. `lights` holds the position, red,
+    /// green and blue of each light.
+    pub fn show_lights(&self, lights: &[u8]) -> io::Result<()> {
+        let count = lights.len().div_ceil(CHUNK_LEN);
+        for (i, chunk) in lights.chunks(CHUNK_LEN).enumerate() {
+            let at = (i * CHUNK_LEN) as u16;
+            self.send(&live_request(Live::Lights, at, chunk, i + 1 == count))?;
+        }
+        Ok(())
+    }
+
+    /// Sets the clock on the screen. `time` is the year without the century, month, day,
+    /// hour, minute, second, and weekday counted from Sunday as 0.
+    pub fn set_clock(&self, time: [u8; 7]) -> io::Result<()> {
+        let mut data = [0; 24];
+        data[..3].copy_from_slice(&[0x5A, 1, 0x5A]);
+        data[3..10].copy_from_slice(&time);
+        self.send(&live_request(Live::Clock, 0, &data, true))
+    }
+}
+
+/// Replaces the picture on the screen. `device` is the screen's own interface.
+/// Calls `progress` with the packets sent and the total.
+pub fn send_picture(
+    device: impl AsFd,
+    data: &[u8],
+    mut progress: impl FnMut(u16, u16),
+) -> io::Result<()> {
+    let count = u16::try_from(data.len().div_ceil(SCREEN_CHUNK_LEN)).map_err(io::Error::other)?;
+    for (index, chunk) in (0..count).zip(data.chunks(SCREEN_CHUNK_LEN)) {
+        let packet = screen_packet(index, count, chunk);
+        transact(&device, &packet, SCREEN_RESPONSE, SCREEN_TIMEOUT)?;
+        progress(index + 1, count);
+    }
+    Ok(())
 }
 
 impl Backup {
@@ -534,6 +580,7 @@ mod tests {
                 match request[1] >> 4 {
                     1 => reply[8..8 + count].copy_from_slice(stored),
                     2 => stored.copy_from_slice(&request[8..8 + count]),
+                    3 => {} // not stored
                     _ => panic!("unexpected command {:#x}", request[1]),
                 }
                 tamper(&mut reply);
@@ -579,6 +626,50 @@ mod tests {
         assert_eq!(keys.len(), 10);
         assert_eq!(keys[9][2..7], [8, 0xF8, 0x01, 0, 1]);
         assert!(keys[..9].iter().all(|r| r[2] == 56 && r[6] == 0));
+    }
+
+    #[test]
+    fn shows_lights_and_sets_the_clock_without_storing() {
+        let lights: Vec<u8> = (0..60).collect();
+        let (_, requests, after) = with_fake(
+            memory(),
+            |_| {},
+            |keyboard| {
+                keyboard.show_lights(&lights).unwrap();
+                keyboard.set_clock([27, 1, 2, 23, 59, 58, 6]).unwrap();
+            },
+        );
+        assert_eq!(after, memory());
+        let headers: Vec<_> = requests.iter().map(|r| &r[..8]).collect();
+        assert_eq!(
+            headers,
+            [
+                [0xAA, 0x32, 56, 0, 0, 0, 0, 0],
+                [0xAA, 0x32, 4, 56, 0, 0, 1, 0],
+                [0xAA, 0x34, 24, 0, 0, 0, 1, 0],
+            ]
+        );
+        assert_eq!([&requests[0][8..], &requests[1][8..12]].concat(), lights);
+        let clock = [0x5A, 1, 0x5A, 27, 1, 2, 23, 59, 58, 6, 0];
+        assert_eq!(requests[2][8..19], clock);
+    }
+
+    #[test]
+    fn sends_a_picture_in_numbered_packets() {
+        let (host, device) = UnixDatagram::pair().unwrap();
+        for _ in 0..2 {
+            device.send(&[0x55, 0x41]).unwrap();
+        }
+        let mut seen = Vec::new();
+        send_picture(&host, &[7; 4097], |sent, count| seen.push((sent, count))).unwrap();
+        assert_eq!(seen, [(1, 2), (2, 2)]);
+        let mut packet = [0; 8192];
+        assert_eq!(device.recv(&mut packet).unwrap(), 4105);
+        assert_eq!(packet[1..9], [0xAA, 0x50, 0, 0, 2, 0, 0x50, 6]);
+        assert_eq!(packet[9..4105], [7; 4096]);
+        assert_eq!(device.recv(&mut packet).unwrap(), 4105);
+        assert_eq!(packet[1..9], [0xAA, 0x50, 1, 0, 2, 0, 0x50, 6]);
+        assert_eq!(packet[9..12], [7, 0, 0]);
     }
 
     #[test]

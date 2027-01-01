@@ -33,6 +33,15 @@ pub enum Write {
     FnKeys = 0x26,
 }
 
+/// Commands whose effect is not stored.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub enum Live {
+    /// Shows colors on the keys for a moment.
+    Lights = 0x32,
+    Clock = 0x34,
+}
+
 /// Builds a request for `len` bytes (at most [`CHUNK_LEN`]) at `address`.
 pub fn request(command: Read, address: u16, len: u8, last: bool) -> [u8; FRAME_LEN] {
     frame(command as u8, address, len, last)
@@ -40,7 +49,31 @@ pub fn request(command: Read, address: u16, len: u8, last: bool) -> [u8; FRAME_L
 
 /// Builds a write of `data` (at most [`CHUNK_LEN`] bytes) at `address`.
 pub fn write_request(command: Write, address: u16, data: &[u8], last: bool) -> [u8; FRAME_LEN] {
-    let mut frame = frame(command as u8, address, data.len() as u8, last);
+    data_frame(command as u8, address, data, last)
+}
+
+/// Like [`write_request`], for a command that stores nothing.
+pub fn live_request(command: Live, address: u16, data: &[u8], last: bool) -> [u8; FRAME_LEN] {
+    data_frame(command as u8, address, data, last)
+}
+
+/// The command byte of the answer to a screen packet.
+pub const SCREEN_RESPONSE: u8 = 0x41;
+/// Picture bytes in one screen packet.
+pub const SCREEN_CHUNK_LEN: usize = 4096;
+pub const SCREEN_PACKET_LEN: usize = HEADER_LEN + SCREEN_CHUNK_LEN;
+
+/// Builds packet `index` of `count` for the screen; short data is padded with zeros.
+pub fn screen_packet(index: u16, count: u16, data: &[u8]) -> Vec<u8> {
+    let ([index0, index1], [count0, count1]) = (index.to_le_bytes(), count.to_le_bytes());
+    let mut packet = vec![0xAA, 0x50, index0, index1, count0, count1, 0x50, 6];
+    packet.extend_from_slice(data);
+    packet.resize(SCREEN_PACKET_LEN, 0);
+    packet
+}
+
+fn data_frame(command: u8, address: u16, data: &[u8], last: bool) -> [u8; FRAME_LEN] {
+    let mut frame = frame(command, address, data.len() as u8, last);
     frame[HEADER_LEN..HEADER_LEN + data.len()].copy_from_slice(data);
     frame
 }
@@ -167,6 +200,13 @@ pub mod tests {
             }
         );
         assert_eq!(info.firmware.to_string(), "1.20");
+    }
+
+    #[test]
+    fn builds_screen_packets() {
+        let packet = screen_packet(0x0102, 0x0403, &[7, 8]);
+        assert_eq!(packet[..11], [0xAA, 0x50, 2, 1, 3, 4, 0x50, 6, 7, 8, 0]);
+        assert_eq!(packet.len(), 4104);
     }
 
     #[test]

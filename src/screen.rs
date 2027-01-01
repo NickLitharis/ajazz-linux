@@ -1,0 +1,165 @@
+//! Converts pictures and animations to the form the keyboard's screen stores.
+
+use std::fs::File;
+use std::io::BufReader;
+use std::path::Path;
+
+use image::codecs::gif::GifDecoder;
+use image::imageops::{self, FilterType};
+use image::{AnimationDecoder, ImageFormat, ImageReader, RgbaImage};
+
+const SIZE: u32 = 128;
+const HEADER_LEN: usize = 256;
+const FRAME_BYTES: usize = (SIZE * SIZE * 2) as usize;
+
+/// Loads a picture or GIF. Evenly leaves out frames if there are more than `max_frames`.
+pub fn load(path: &Path, max_frames: usize) -> Result<Vec<u8>, String> {
+    let cannot_read = |e: &dyn std::fmt::Display| format!("cannot read {}: {e}", path.display());
+    let file = File::open(path).map_err(|e| cannot_read(&e))?;
+    let reader = ImageReader::new(BufReader::new(file))
+        .with_guessed_format()
+        .map_err(|e| cannot_read(&e))?;
+    let mut frames = Vec::new();
+    if reader.format() == Some(ImageFormat::Gif) {
+        let decoder = GifDecoder::new(reader.into_inner()).map_err(|e| cannot_read(&e))?;
+        for frame in decoder.into_frames() {
+            let frame = frame.map_err(|e| cannot_read(&e))?;
+            let (ms, divisor) = frame.delay().numer_denom_ms();
+            frames.push((pixels(frame.into_buffer()), ms / divisor));
+        }
+    } else {
+        let image = reader.decode().map_err(|e| cannot_read(&e))?;
+        frames.push((pixels(image.into_rgba8()), 0));
+    }
+    if frames.is_empty() {
+        return Err(cannot_read(&"it has no pictures"));
+    }
+    Ok(encode(&frames, max_frames))
+}
+
+/// Fits the picture on a black square and converts it to little-endian RGB565.
+fn pixels(image: RgbaImage) -> Vec<u8> {
+    let (width, height) = image.dimensions();
+    let longest = width.max(height);
+    let fit = |side: u32| (side * SIZE).div_ceil(longest).clamp(1, SIZE);
+    let (width, height) = (fit(width), fit(height));
+    let image = if image.dimensions() == (width, height) {
+        image
+    } else {
+        imageops::resize(&image, width, height, FilterType::Triangle)
+    };
+    let (left, top) = ((SIZE - width) / 2, (SIZE - height) / 2);
+    let mut data = vec![0; FRAME_BYTES];
+    for (x, y, pixel) in image.enumerate_pixels() {
+        let [r, g, b, alpha] = pixel.0.map(u16::from);
+        let [r, g, b] = [r, g, b].map(|part| part * alpha / 255);
+        let color = (r & 0xF8) << 8 | (g & 0xFC) << 3 | b >> 3;
+        let at = (((top + y) * SIZE + left + x) * 2) as usize;
+        data[at..at + 2].copy_from_slice(&color.to_le_bytes());
+    }
+    data
+}
+
+/// Lays out frames and their durations in milliseconds.
+fn encode(frames: &[(Vec<u8>, u32)], max_frames: usize) -> Vec<u8> {
+    // The header has room for 255 durations.
+    let step = frames.len().div_ceil(max_frames.clamp(1, 255));
+    let kept: Vec<_> = frames.chunks(step).collect();
+    let mut data = vec![0xFF; HEADER_LEN];
+    data[0] = kept.len() as u8;
+    for (slot, group) in data[1..].iter_mut().zip(&kept) {
+        // GIFs often leave out the duration; web browsers then use 100 ms.
+        let ms: u32 = group
+            .iter()
+            .map(|(_, ms)| if *ms == 0 { 100 } else { *ms })
+            .sum();
+        *slot = (ms / 2).min(255) as u8;
+    }
+    // As in the official driver, the last duration is always 0.
+    data[kept.len()] = 0;
+    for group in kept {
+        data.extend_from_slice(&group[0].0);
+    }
+    data
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use image::Rgba;
+    use image::codecs::gif::GifEncoder;
+    use image::{Delay, Frame};
+
+    fn at(data: &[u8], x: usize, y: usize) -> u16 {
+        let at = (y * 128 + x) * 2;
+        u16::from_le_bytes([data[at], data[at + 1]])
+    }
+
+    #[test]
+    fn converts_colors() {
+        for (pixel, expected) in [
+            ([255, 0, 0, 255], 0xF800),
+            ([0, 255, 0, 255], 0x07E0),
+            ([0, 0, 255, 255], 0x001F),
+            ([255, 255, 255, 0], 0),
+        ] {
+            let data = pixels(RgbaImage::from_pixel(128, 128, Rgba(pixel)));
+            assert_eq!(data.len(), 32768);
+            assert_eq!(at(&data, 127, 127), expected);
+        }
+    }
+
+    #[test]
+    fn fits_any_shape_with_black_around_it() {
+        let white = Rgba([255; 4]);
+        let wide = pixels(RgbaImage::from_pixel(400, 200, white));
+        assert_eq!(at(&wide, 0, 31), 0);
+        assert_eq!(at(&wide, 0, 32), 0xFFFF);
+        assert_eq!(at(&wide, 127, 95), 0xFFFF);
+        assert_eq!(at(&wide, 0, 96), 0);
+        let thin = pixels(RgbaImage::from_pixel(1, 3000, white));
+        assert_eq!(at(&thin, 63, 64), 0xFFFF);
+        assert_eq!(at(&thin, 62, 64), 0);
+    }
+
+    #[test]
+    fn leaves_out_frames_but_keeps_the_speed() {
+        let frames: Vec<_> = (0..5).map(|i| (vec![i; FRAME_BYTES], 50)).collect();
+        let data = encode(&frames, 3);
+        assert_eq!(data[..5], [3, 50, 50, 0, 0xFF]);
+        assert_eq!(data.len(), HEADER_LEN + 3 * FRAME_BYTES);
+        let shown = [0, 1, 2].map(|i| data[HEADER_LEN + i * FRAME_BYTES]);
+        assert_eq!(shown, [0, 2, 4]);
+        assert_eq!(encode(&frames, 5)[..7], [5, 25, 25, 25, 25, 0, 0xFF]);
+    }
+
+    #[test]
+    fn limits_durations() {
+        let frame = |ms| (vec![0; FRAME_BYTES], ms);
+        let data = encode(&[frame(0), frame(5000), frame(1)], 132);
+        assert_eq!(data[..4], [3, 50, 255, 0]);
+    }
+
+    #[test]
+    fn loads_files() {
+        let dir = std::env::temp_dir().join(format!("ak820-screen-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (gif, png, text) = (dir.join("a.gif"), dir.join("a.png"), dir.join("a.txt"));
+        let picture = RgbaImage::from_pixel(64, 64, Rgba([255, 0, 0, 255]));
+        let frame = Frame::from_parts(picture.clone(), 0, 0, Delay::from_numer_denom_ms(70, 1));
+        GifEncoder::new(File::create(&gif).unwrap())
+            .encode_frames([frame.clone(), frame])
+            .unwrap();
+        picture.save(&png).unwrap();
+        std::fs::write(&text, "not a picture").unwrap();
+        let loaded = [&gif, &png, &text, &dir.join("missing")].map(|path| load(path, 132));
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        let [gif, png, text, missing] = loaded;
+        let gif = gif.unwrap();
+        assert_eq!(gif[..3], [2, 35, 0]);
+        assert_eq!(at(&gif[HEADER_LEN..], 5, 5), 0xF800);
+        assert_eq!(png.unwrap()[..3], [1, 0, 0xFF]);
+        assert!(text.is_err() && missing.is_err());
+    }
+}
