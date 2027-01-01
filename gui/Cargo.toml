@@ -2,6 +2,7 @@
 name = "ak820-gui"
 version = "0.7.0"
 edition = "2024"
+license = "MIT"
 
 [dependencies]
 ak820 = { path = ".." }

@@ -156,3 +156,5 @@ Profiles and the names of your macros are kept in `~/.local/share/ak820`. If you
 ---
 
 This is an independent project. It is not made or supported by AJAZZ.
+
+You are free to use, change and share it under the [MIT licence](LICENSE). The Lexend font inside the app has [its own licence](gui/fonts/OFL.txt).
