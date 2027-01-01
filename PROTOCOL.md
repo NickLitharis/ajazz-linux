@@ -5,7 +5,7 @@ Source: static reading of AJAZZ's official web driver, `layout-classic-BmdWR_Ua.
 Hashes for all 83 saved scripts: [manifest](evidence/web-driver-manifest-20270101.json).
 The scripts are vendor code and are kept outside this repository.
 
-**Tested on the keyboard over USB (2027-01-01):** every read in this document except the default base layer (`1F`). Two full passes returned identical data. The lighting write (`23`) also works: the user saw brightness, colors, effects, off, and waves moving right (0) and left (1). The base-layer key write (`22`) works: the user typed with a remapped key, and the original table was restored. The Fn-layer write (`26`) works: Fn+J changed the volume, and J alone, Fn+Up and Fn+Down kept their functions. The settings write (`21`) works: key delay and sleep time were changed and put back, each confirmed by reading. All other write details are from the driver's code only.
+**Tested on the keyboard over USB (2027-01-01):** every read in this document except the default base layer (`1F`). Two full passes returned identical data. The lighting write (`23`) also works: the user saw brightness, colors, effects, off, and waves moving right (0) and left (1). The base-layer key write (`22`) works: the user typed with a remapped key, and the original table was restored. The Fn-layer write (`26`) works: Fn+J changed the volume, and J alone, Fn+Up and Fn+Down kept their functions. The settings write (`21`) works: key delay and sleep time were changed and put back, each confirmed by reading. The per-key color write (`24`) is stored as sent, including the LED IDs and the final `00 00 AA 55`; the user saw the right color on all 81 keys, Fn included. All other write details are from the driver's code only.
 
 ## Device match
 
@@ -88,7 +88,7 @@ The [real reply](tests/fixtures/device-info-880d.hex) from our keyboard, over US
 
 Lighting payload, 16 bytes: effect, R, G, B, `FF`, secondary R, G, B, color mode, brightness, speed, direction, effect type, 0, `AA`, `55`.
 
-- Effects 1-19 are built in; names and options are in `src/lighting.rs`. Effect 0 is off. Effect 128 shows the per-key colors.
+- Effects 1-19 are built in; names and options are in `src/lighting.rs`. Effect 0 is off. Effect 128 shows the per-key colors. The keyboard then reports it as 20; the driver treats 20, 21 and 128 alike as custom.
 - Color mode: 0 is the single R, G, B color, 1 is rainbow. Picking a color sets it to 0.
 - When color mode 1 is written, the keyboard stores white as R, G, B whatever was sent (observed with effect 11).
 - Direction: 0 right, 1 left, 2 up, 3 down. Only effects 10 (up, down), 11, 12, 16 and 18 (left, right) use it. Selecting an effect resets it to 3 for effect 10 and 0 for the others.

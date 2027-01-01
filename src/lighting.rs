@@ -11,6 +11,9 @@ const SPEED: usize = 10;
 const DIRECTION: usize = 11;
 
 const OFF: u8 = 0;
+const CUSTOM: u8 = 128;
+/// What the keyboard stores after being set to `CUSTOM`.
+const STORED_CUSTOM: u8 = 20;
 
 pub struct Effect {
     pub name: &'static str,
@@ -103,7 +106,7 @@ pub const EFFECTS: [Effect; 20] = [
     Effect {
         color: false,
         speed: false,
-        ..effect(128, "custom")
+        ..effect(CUSTOM, "custom")
     },
 ];
 
@@ -227,7 +230,11 @@ impl Lighting {
     }
 
     fn effect(&self) -> Option<&'static Effect> {
-        EFFECTS.iter().find(|effect| effect.id == self.0[EFFECT])
+        let id = match self.0[EFFECT] {
+            STORED_CUSTOM => CUSTOM,
+            id => id,
+        };
+        EFFECTS.iter().find(|effect| effect.id == id)
     }
 
     /// Applies `change`, refusing options that the resulting effect does not have.
@@ -434,6 +441,10 @@ mod tests {
         let custom = apply(&original(), "custom").unwrap();
         assert_eq!(custom.as_bytes()[EFFECT], 128);
         assert_eq!(custom.to_string(), "custom, brightness 6");
+
+        let mut stored = custom.clone();
+        stored.0[EFFECT] = STORED_CUSTOM;
+        assert!(stored.looks_like(&custom) && stored.shows_key_colors());
     }
 
     #[test]
