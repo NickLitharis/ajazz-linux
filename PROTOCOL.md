@@ -5,7 +5,7 @@ Source: static reading of AJAZZ's official web driver, `layout-classic-BmdWR_Ua.
 Hashes for all 83 saved scripts: [manifest](evidence/web-driver-manifest-20270101.json).
 The scripts are vendor code and are kept outside this repository.
 
-**Tested on the keyboard over USB (2027-01-01):** every read in this document except the default base layer (`1F`). Two full passes returned identical data. The lighting write (`23`) also works: the user saw brightness, colors, effects, off, and waves moving right (0) and left (1). The base-layer key write (`22`) works: the user typed with a remapped key, and the original table was restored. The Fn-layer write (`26`) works: Fn+J changed the volume, and J alone, Fn+Up and Fn+Down kept their functions. All other write details are from the driver's code only.
+**Tested on the keyboard over USB (2027-01-01):** every read in this document except the default base layer (`1F`). Two full passes returned identical data. The lighting write (`23`) also works: the user saw brightness, colors, effects, off, and waves moving right (0) and left (1). The base-layer key write (`22`) works: the user typed with a remapped key, and the original table was restored. The Fn-layer write (`26`) works: Fn+J changed the volume, and J alone, Fn+Up and Fn+Down kept their functions. The settings write (`21`) works: key delay and sleep time were changed and put back, each confirmed by reading. All other write details are from the driver's code only.
 
 ## Device match
 
@@ -126,6 +126,9 @@ Key entries, 4 bytes each (names and positions are in `src/keys.rs`):
 - Also tested on Home: media (`volume-down`), combination (`ctrl+a`), and mouse button (`mouse-right`).
 
 Settings offsets: 1 Win-key/Alt-Tab/Alt-F4 lock bits, 2 Fn switch, 3 sleep time, 4 key delay, 5 report rate, 6 system mode, 7 screen time display, 8-9 dead zones, 11 stability, 14 auto calibration, 15 single-key wakeup, 16 push-button mode, 17 NKRO, 18-19 wireless report rate, 20 power mode, 21-22 gamepad, 23 office mode, 24 light position. Ours held sleep 5, key delay 2, report rate 6, all others 0.
+
+- For our keyboard over USB the driver offers only key delay, levels 1-5. For any keyboard on the 2.4G receiver it also offers the sleep time: 0 is off, otherwise 1-30 minutes without typing before the lights turn off. Over USB our keyboard stored a sleep time of 1 minute, but the lights stayed on. Its effect on wireless is untested.
+- All 56 bytes are written in one frame. The driver writes zero for bytes it does not know; our tool writes back what it read.
 
 Macro block: u16 (events x 2), two zero bytes, then 4 bytes per event: u16 delay, key code, flags. Bit 7 of the flags means press. Blocks start at address 400.
 

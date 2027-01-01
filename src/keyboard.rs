@@ -10,11 +10,14 @@ use crate::hidraw::transact;
 use crate::keys::{Entry, Key, Layer};
 use crate::lighting::Lighting;
 use crate::protocol::{CHUNK_LEN, DeviceInfo, Read, Write, payload, request, write_request};
+use crate::settings::Setting;
 
 const READ_TIMEOUT: Duration = Duration::from_millis(500);
 const WRITE_TIMEOUT: Duration = Duration::from_secs(2);
 const MACRO_INDEX_LEN: usize = 400;
 const KEY_TABLE_LEN: usize = 512;
+const SETTINGS_LEN: usize = 56;
+const COLORS_LEN: usize = 512;
 
 pub struct Keyboard<D>(pub D);
 
@@ -46,11 +49,11 @@ impl<D: AsFd> Keyboard<D> {
 
     /// Reads the whole configuration. `macro_space` comes from the device info.
     pub fn backup(&self, macro_space: u16) -> io::Result<Backup> {
-        let settings = self.read(Read::Settings, 0, 56)?;
+        let settings = self.settings()?;
         let keys = self.read(Read::Keys, 0, 512)?;
         let fn_keys = self.read(Read::FnKeys, 0, 512)?;
         let lighting = self.lighting()?;
-        let key_colors = self.read(Read::KeyColors, 0, 512)?;
+        let key_colors = self.key_colors()?;
         let macro_index = self.read(Read::Macros, 0, MACRO_INDEX_LEN)?;
         let mut macros = Vec::new();
         for (slot, entry) in macro_index.as_chunks::<4>().0.iter().enumerate() {
@@ -127,6 +130,64 @@ impl<D: AsFd> Keyboard<D> {
             )));
         }
         Ok(())
+    }
+
+    /// Four bytes per light, indexed by key position: the position again, then R, G, B.
+    pub fn key_colors(&self) -> io::Result<Vec<u8>> {
+        self.read(Read::KeyColors, 0, COLORS_LEN)
+    }
+
+    /// Gives every light in `positions` the same color, and confirms what is stored.
+    /// The colors only show while the custom effect is selected.
+    pub fn set_key_colors(&self, positions: &[usize], color: [u8; 3]) -> io::Result<()> {
+        let current = self.key_colors()?;
+        let mut wanted = current.clone();
+        for &position in positions {
+            wanted[position * 4 + 1..][..3].copy_from_slice(&color);
+        }
+        if wanted == current {
+            return Ok(());
+        }
+        // A keyboard that never had colors stores no positions. The last entry holds a
+        // marker instead of a light, so it is written back as it was read.
+        let lights = wanted.as_chunks_mut::<4>().0;
+        let count = lights.len() - 1;
+        for (position, light) in lights[..count].iter_mut().enumerate() {
+            light[0] = position as u8;
+        }
+        self.write(Write::KeyColors, 0, &wanted, true)?;
+        let stored = self.key_colors()?;
+        let colors = |table: &[u8]| -> Vec<[u8; 3]> {
+            let lights = &table.as_chunks::<4>().0[..count];
+            lights.iter().map(|&[_, r, g, b]| [r, g, b]).collect()
+        };
+        if colors(&stored) != colors(&wanted) {
+            return Err(invalid(
+                "the key colors are not stored as intended; restore a backup".into(),
+            ));
+        }
+        Ok(())
+    }
+
+    pub fn settings(&self) -> io::Result<Vec<u8>> {
+        self.read(Read::Settings, 0, SETTINGS_LEN)
+    }
+
+    /// Changes one setting and confirms that all settings are stored as intended.
+    /// Returns the previous value.
+    pub fn set_setting(&self, setting: Setting, value: u8) -> io::Result<u8> {
+        let mut settings = self.settings()?;
+        let previous = std::mem::replace(&mut settings[setting.offset()], value);
+        if previous == value {
+            return Ok(previous);
+        }
+        self.write(Write::Settings, 0, &settings, true)?;
+        if self.settings()? != settings {
+            return Err(invalid(
+                "the settings are not stored as intended; restore a backup".into(),
+            ));
+        }
+        Ok(previous)
     }
 
     pub fn key_table(&self, layer: Layer) -> io::Result<Vec<u8>> {
@@ -265,11 +326,11 @@ impl Backup {
             .try_into()
             .map_err(|_| "lighting has the wrong length")?;
         let mut backup = Self {
-            settings: region("settings", 56)?,
+            settings: region("settings", SETTINGS_LEN)?,
             keys: region("keys", 512)?,
             fn_keys: region("fn-keys", 512)?,
             lighting: lighting.into(),
-            key_colors: region("key-colors", 512)?,
+            key_colors: region("key-colors", COLORS_LEN)?,
             macro_index: region("macro-index", MACRO_INDEX_LEN)?,
             macros: Vec::new(),
         };
@@ -557,6 +618,89 @@ mod tests {
         );
         assert!(result.unwrap_err().to_string().contains("brightness 6"));
         assert_eq!(requests.iter().filter(|r| r[1] == 0x23).count(), 1);
+    }
+
+    #[test]
+    fn coloring_changes_only_the_chosen_lights() {
+        // As found on a new keyboard: nothing but the marker at the end.
+        let mut blank = memory();
+        blank[4].fill(0);
+        blank[4][510..].copy_from_slice(&[0xAA, 0x55]);
+        let mut expected = blank.clone();
+        for position in 0..127 {
+            expected[4][position * 4] = position as u8;
+        }
+        for position in [34, 85] {
+            expected[4][position * 4 + 1..][..3].copy_from_slice(&[255, 128, 1]);
+        }
+        let (_, requests, after) = with_fake(
+            blank,
+            |_| {},
+            |keyboard| keyboard.set_key_colors(&[34, 85], [255, 128, 1]).unwrap(),
+        );
+        assert_eq!(after, expected);
+        let writes: Vec<_> = requests.iter().filter(|r| r[1] >> 4 == 2).collect();
+        assert_eq!(writes.len(), 10);
+        assert!(writes.iter().all(|r| r[1] == 0x24));
+        assert!(writes[..9].iter().all(|r| r[6] == 0) && writes[9][6] == 1);
+    }
+
+    #[test]
+    fn reports_colors_that_did_not_stick() {
+        let (result, ..) = with_fake(
+            memory(),
+            |reply| {
+                if reply[1] == 0x14 && reply[3] == 0 {
+                    reply[8 + 1] = 7;
+                }
+            },
+            |keyboard| keyboard.set_key_colors(&[0], [255, 0, 0]),
+        );
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn a_setting_changes_only_its_own_byte() {
+        for (setting, offset) in [(Setting::Sleep, 3), (Setting::Response, 4)] {
+            let (previous, requests, after) = with_fake(
+                memory(),
+                |_| {},
+                |keyboard| keyboard.set_setting(setting, 9).unwrap(),
+            );
+            let mut expected = memory();
+            assert_eq!(previous, expected[1][offset]);
+            expected[1][offset] = 9;
+            assert_eq!(after, expected);
+            let commands: Vec<_> = requests.iter().map(|r| r[1]).collect();
+            assert_eq!(commands, [0x11, 0x21, 0x11]);
+            assert_eq!(requests[1][..8], [0xAA, 0x21, 56, 0, 0, 0, 1, 0]);
+        }
+    }
+
+    #[test]
+    fn reports_settings_that_did_not_stick() {
+        let (result, requests, _) = with_fake(
+            memory(),
+            |reply| {
+                if reply[1] == 0x11 {
+                    reply[8 + 3] = 5;
+                }
+            },
+            |keyboard| keyboard.set_setting(Setting::Sleep, 1),
+        );
+        assert!(result.is_err());
+        assert_eq!(requests.iter().filter(|r| r[1] == 0x21).count(), 1);
+    }
+
+    #[test]
+    fn an_unchanged_setting_writes_nothing() {
+        let current = memory()[1][3];
+        let (_, requests, _) = with_fake(
+            memory(),
+            |_| {},
+            |keyboard| keyboard.set_setting(Setting::Sleep, current).unwrap(),
+        );
+        assert!(requests.iter().all(|r| r[1] == 0x11));
     }
 
     #[test]

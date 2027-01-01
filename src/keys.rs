@@ -10,7 +10,6 @@ const LEFT_CTRL: u8 = 224;
 const RIGHT_WIN: u8 = 231;
 
 /// The Fn key's position. It cannot be remapped.
-#[cfg(test)]
 const FN_POSITION: u8 = 85;
 
 /// Key names and their HID usages.
@@ -360,6 +359,30 @@ pub fn all() -> impl Iterator<Item = (&'static str, std::ops::Range<usize>)> {
     })
 }
 
+/// Name and position of every key that has a light, which includes Fn.
+pub fn lights() -> impl Iterator<Item = (&'static str, usize)> {
+    all()
+        .map(|(name, range)| (name, range.start / 4))
+        .chain([("fn", FN_POSITION.into())])
+}
+
+/// Positions of the named keys' lights. `all` selects every key.
+pub fn parse_lights(names: &[&str]) -> Result<Vec<usize>, String> {
+    if names == ["all"] {
+        return Ok(lights().map(|(_, position)| position).collect());
+    }
+    names
+        .iter()
+        .map(|name| match name.to_ascii_lowercase().as_str() {
+            "fn" => Ok(FN_POSITION.into()),
+            name if name.starts_with("fn+") => {
+                Err(format!("{name} has no light of its own; use the key alone"))
+            }
+            name => Key::parse(name).map(|key| key.position.into()),
+        })
+        .collect()
+}
+
 /// Names of every assignable action, except combinations.
 pub fn actions() -> impl Iterator<Item = &'static str> {
     let keys = NAMES.iter().map(|(name, _)| *name);
@@ -520,6 +543,19 @@ mod tests {
             "fn+",
         ] {
             assert!(Key::parse(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn finds_lights() {
+        assert_eq!(
+            parse_lights(&["W", "fn", "home"]),
+            Ok(vec![34, FN_POSITION.into(), 104])
+        );
+        let all: HashSet<_> = parse_lights(&["all"]).unwrap().into_iter().collect();
+        assert_eq!(all.len(), 81);
+        for bad in [&["fn+w"][..], &["w", "all"], &["banana"]] {
+            assert!(parse_lights(bad).is_err(), "{bad:?}");
         }
     }
 

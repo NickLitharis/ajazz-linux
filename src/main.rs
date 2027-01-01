@@ -5,6 +5,7 @@ mod keyboard;
 mod keys;
 mod lighting;
 mod protocol;
+mod settings;
 
 use std::fs::{File, OpenOptions};
 use std::io::Write;
@@ -14,6 +15,7 @@ use std::process::ExitCode;
 use keyboard::{Backup, Keyboard};
 use keys::{Key, Layer};
 use lighting::{Change, EFFECTS};
+use settings::Setting;
 
 const USAGE: &str = "\
 Usage: ak820 <command>
@@ -31,13 +33,25 @@ Usage: ak820 <command>
                   Change the lighting. Anything you leave out stays as it is.
   brightness <1-6>
                   Short for: light --brightness <1-6>
+  colors          Show the color stored for each key.
+  color <key>... <rrggbb | off>
+                  Set the color of one or more keys, or of all. The colors
+                  show while the effect is custom: light custom.
+                  Example: color w a s d ff0000.
 
   keys            Show what every key does, alone and with Fn.
   actions         List the actions you can give a key.
   key <key> <action>
                   Remap a key. Examples: key home end, key fn+home ctrl+c.
   key <key> default
-                  Put back a key's factory action.";
+                  Put back a key's factory action.
+
+  settings        Show the sleep timer and key response time.
+  sleep <1-30 | off>
+                  Minutes without typing before the lights turn off.
+                  Has no effect while connected by cable.
+  response <1-5>  Key response time; 1 is fastest. If keys repeat by
+                  themselves, use a higher level.";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -57,6 +71,11 @@ fn main() -> ExitCode {
             Ok(())
         }
         ["key", name, action] => remap(name, action),
+        ["colors"] => colors(),
+        ["color", ref names @ .., color] if !names.is_empty() => color_keys(names, color),
+        ["settings"] => settings(),
+        ["sleep", value] => set(Setting::Sleep, value),
+        ["response", value] => set(Setting::Response, value),
         ["light", ref options @ ..] => light(options),
         ["brightness", level] => light(&["--brightness", level]),
         _ => {
@@ -257,6 +276,50 @@ fn actions() {
         println!("  {name}");
     }
     println!("\nCombinations: one or two of ctrl, shift, alt, win, then a key, like ctrl+shift+t");
+}
+
+fn colors() -> Result<(), String> {
+    let stored = open_keyboard()?.key_colors().map_err(|e| e.to_string())?;
+    for (name, position) in keys::lights() {
+        match stored.as_chunks::<4>().0[position] {
+            [_, 0, 0, 0] => println!("{name:<15} off"),
+            [_, red, green, blue] => println!("{name:<15} {red:02x}{green:02x}{blue:02x}"),
+        }
+    }
+    Ok(())
+}
+
+fn color_keys(names: &[&str], color: &str) -> Result<(), String> {
+    let color = lighting::parse_key_color(color)?;
+    let positions = keys::parse_lights(names)?;
+    let keyboard = open_keyboard()?;
+    keyboard
+        .set_key_colors(&positions, color)
+        .map_err(|e| e.to_string())?;
+    println!("colors stored and confirmed");
+    let lighting = keyboard.lighting().map_err(|e| e.to_string())?;
+    if !lighting.shows_key_colors() {
+        println!("to see them, run: ak820 light custom");
+    }
+    Ok(())
+}
+
+fn settings() -> Result<(), String> {
+    let stored = open_keyboard()?.settings().map_err(|e| e.to_string())?;
+    let describe = |setting: Setting| setting.describe(stored[setting.offset()]);
+    println!("sleep:    {}", describe(Setting::Sleep));
+    println!("response: {}", describe(Setting::Response));
+    Ok(())
+}
+
+fn set(setting: Setting, text: &str) -> Result<(), String> {
+    let value = setting.parse_value(text)?;
+    let previous = open_keyboard()?
+        .set_setting(setting, value)
+        .map_err(|e| e.to_string())?;
+    let (from, to) = (setting.describe(previous), setting.describe(value));
+    println!("{from} -> {to}, confirmed");
+    Ok(())
 }
 
 fn remap(name: &str, action: &str) -> Result<(), String> {

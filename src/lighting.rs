@@ -11,7 +11,6 @@ const SPEED: usize = 10;
 const DIRECTION: usize = 11;
 
 const OFF: u8 = 0;
-const CUSTOM: u8 = 128;
 
 pub struct Effect {
     pub name: &'static str,
@@ -56,7 +55,7 @@ const fn effect(id: u8, name: &'static str) -> Effect {
 
 const SIDEWAYS: &[Direction] = &[Direction::Right, Direction::Left];
 
-pub const EFFECTS: [Effect; 19] = [
+pub const EFFECTS: [Effect; 20] = [
     Effect {
         speed: false,
         ..effect(1, "static")
@@ -100,6 +99,12 @@ pub const EFFECTS: [Effect; 19] = [
         ..effect(18, "rain")
     },
     effect(19, "back-and-forth"),
+    // Shows the color stored for each key.
+    Effect {
+        color: false,
+        speed: false,
+        ..effect(128, "custom")
+    },
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -162,6 +167,17 @@ fn parse_color(text: &str) -> Result<Color, String> {
     Err(format!("color must be like ff8800, or rainbow, not {text}"))
 }
 
+/// Parses the color of one key, where `off` is black.
+pub fn parse_key_color(text: &str) -> Result<[u8; 3], String> {
+    match text {
+        "off" => Ok([0; 3]),
+        _ => match parse_color(text)? {
+            Color::Rgb(rgb) => Ok(rgb),
+            Color::Rainbow => Err("a key cannot be rainbow; give a color like ff8800".into()),
+        },
+    }
+}
+
 fn parse_level(name: &str, text: &str) -> Result<u8, String> {
     match text.parse() {
         Ok(level @ 1..=6) => Ok(level),
@@ -204,6 +220,10 @@ impl Lighting {
     pub fn looks_like(&self, other: &Self) -> bool {
         // The description contains exactly the fields the effect uses.
         self.to_string() == other.to_string()
+    }
+
+    pub fn shows_key_colors(&self) -> bool {
+        self.effect().is_some_and(|effect| effect.name == "custom")
     }
 
     fn effect(&self) -> Option<&'static Effect> {
@@ -280,7 +300,6 @@ impl fmt::Display for Lighting {
         let Some(effect) = self.effect() else {
             return match bytes[EFFECT] {
                 OFF => write!(f, "off"),
-                CUSTOM => write!(f, "custom, brightness {}", bytes[BRIGHTNESS]),
                 id => write!(f, "unknown effect {id}"),
             };
         };
@@ -403,8 +422,26 @@ mod tests {
             "waves --direction up",
             "interchange --direction left",
             "off --brightness 3",
+            "custom --color ff0000",
+            "custom --speed 2",
         ] {
             assert!(apply(&original(), args).is_err(), "{args}");
+        }
+    }
+
+    #[test]
+    fn custom_keeps_brightness() {
+        let custom = apply(&original(), "custom").unwrap();
+        assert_eq!(custom.as_bytes()[EFFECT], 128);
+        assert_eq!(custom.to_string(), "custom, brightness 6");
+    }
+
+    #[test]
+    fn a_key_color_is_a_single_color_or_off() {
+        assert_eq!(parse_key_color("#FF8001"), Ok([255, 128, 1]));
+        assert_eq!(parse_key_color("off"), Ok([0; 3]));
+        for bad in ["rainbow", "red", ""] {
+            assert!(parse_key_color(bad).is_err(), "{bad}");
         }
     }
 
@@ -412,7 +449,6 @@ mod tests {
     fn refuses_invalid_arguments() {
         for args in [
             "disco",
-            "custom",
             "waves static",
             "--speed",
             "--speed 0",
