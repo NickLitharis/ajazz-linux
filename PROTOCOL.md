@@ -129,7 +129,7 @@ Key entries, 4 bytes each (names and positions are in `src/keys.rs`):
 | Combination | `07 <modifier usage> <second modifier or 0> <key usage>` |
 | Tap and hold (`MT`) | `09 <held usage> <tapped usage> <hold time / 10 ms>`; 10-1000 ms, default 400 |
 | Toggle (`TGL`) | `0A <usage> 00 00` |
-| Pair (`SOCD`) | `0B <mode> <first usage> <second usage>`, the same on both keys. While both are held: 1 first wins, 2 second wins, 3 last pressed wins, 4 neither. Default 3 |
+| Pair (`SOCD`) | `0B <mode> <first usage> <second usage>`, the same on both keys. While both are held: 1 first wins, 2 second wins, 3 last pressed wins, 4 neither. Default 3. All four tested; in modes 1 and 2 the winner also takes over when it is pressed second |
 | Built-in function | `0D <number, big-endian>`; function 1, on Fn+Space, is factory reset |
 | Newer functions | first byte `80` or above |
 
