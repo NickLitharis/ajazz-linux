@@ -131,6 +131,8 @@ const ICE: Color32 = Color32::from_rgb(0xC4, 0xDC, 0xE6);
 /// Darkens the sides of the keycaps and the knob.
 const SHADE: Color32 = Color32::from_rgb(0x4B, 0x47, 0x6B);
 const SCREEN_OFF: Color32 = Color32::from_rgb(0x12, 0x13, 0x1E);
+/// How much darker the keys look in a dark room. What is around them is darker still.
+const DARK: f32 = 0.45;
 /// Keys that were changed.
 pub const VIOLET: Color32 = Color32::from_rgb(0x5A, 0x48, 0xD0);
 
@@ -252,8 +254,10 @@ pub fn show(ui: &mut Ui, model: &Model, dark: bool, look: impl Fn(&str, f32) -> 
 
     let painter = ui.painter().clone();
     let lower = case.translate(vec2(0.0, 4.0));
-    painter.rect_filled(lower, 16.0, model.case.lerp_to_gamma(theme::INK, 0.45));
-    painter.rect_filled(case, 16.0, model.case);
+    let shade = if dark { DARK } else { 0.0 };
+    let case_color = model.case.lerp_to_gamma(theme::INK, shade * 1.7);
+    painter.rect_filled(lower, 16.0, case_color.lerp_to_gamma(theme::INK, 0.45));
+    painter.rect_filled(case, 16.0, case_color);
     // Sets a dark case off from the dark window.
     let rim = Stroke::new(1.0, case_color.lerp_to_gamma(WHITE, 0.2));
     painter.rect_stroke(case, 16.0, rim, StrokeKind::Inside);
