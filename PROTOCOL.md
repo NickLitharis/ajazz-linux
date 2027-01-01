@@ -5,7 +5,7 @@ Source: static reading of AJAZZ's official web driver, `layout-classic-BmdWR_Ua.
 Hashes for all 83 saved scripts: [manifest](evidence/web-driver-manifest-20270101.json).
 The scripts are vendor code and are kept outside this repository.
 
-**Tested on the keyboard over USB (2027-01-01):** every read in this document except the default base layer (`1F`). Two full passes returned identical data. The lighting write (`23`) also works: the user saw brightness, colors, effects, off, and waves moving right (0) and left (1). The base-layer key write (`22`) works: the user typed with a remapped key, and the original table was restored. The Fn-layer write (`26`) works: Fn+J changed the volume, and J alone, Fn+Up and Fn+Down kept their functions. The settings write (`21`) works: key delay and sleep time were changed and put back, each confirmed by reading. The per-key color write (`24`) is stored as sent, including the LED IDs and the final `00 00 AA 55`; the user saw the right color on all 81 keys, Fn included. All other write details are from the driver's code only.
+**Tested on the keyboard over USB (2027-01-01):** every read in this document except the default base layer (`1F`). Two full passes returned identical data. The lighting write (`23`) also works: the user saw brightness, colors, effects, off, and waves moving right (0) and left (1). The base-layer key write (`22`) works: the user typed with a remapped key, and the original table was restored. The Fn-layer write (`26`) works: Fn+J changed the volume, and J alone, Fn+Up and Fn+Down kept their functions. The settings write (`21`) works: key delay and sleep time were changed and put back, each confirmed by reading. The per-key color write (`24`) is stored as sent, including the LED IDs and the final `00 00 AA 55`; the user saw the right color on all 81 keys, Fn included. The macro write (`25`) works: keys ran macros once, three times, and repeating until pressed again, with the right text and pauses. Mouse buttons in macros are untested. All other write details are from the driver's code only.
 
 ## Device match
 
@@ -113,7 +113,7 @@ Key entries, 4 bytes each (names and positions are in `src/keys.rs`):
 | Mouse button / wheel | `01 01 <button bit> 00` / `01 03 <01 or FF> 00` |
 | Key | `02 00 <HID usage> 00` |
 | Media | `03 <consumer usage, little-endian> 00` |
-| Macro | `06 <slot> <trigger> <repeat>` |
+| Macro | `06 <slot> <mode> <times>`. Mode 0 runs once, 1 runs `times` times, 2 repeats until the key is pressed again |
 | Combination | `07 <modifier usage> <second modifier or 0> <key usage>` |
 | Built-in function | `0D <number, big-endian>`; function 1, on Fn+Space, is factory reset |
 | Newer functions | first byte `80` or above |
@@ -130,7 +130,7 @@ Settings offsets: 1 Win-key/Alt-Tab/Alt-F4 lock bits, 2 Fn switch, 3 sleep time,
 - For our keyboard over USB the driver offers only key delay, levels 1-5. For any keyboard on the 2.4G receiver it also offers the sleep time: 0 is off, otherwise 1-30 minutes without typing before the lights turn off. Over USB our keyboard stored a sleep time of 1 minute, but the lights stayed on. Its effect on wireless is untested.
 - All 56 bytes are written in one frame. The driver writes zero for bytes it does not know; our tool writes back what it read.
 
-Macro block: u16 (events x 2), two zero bytes, then 4 bytes per event: u16 delay, key code, flags. Bit 7 of the flags means press. Blocks start at address 400.
+Macro block: u16 (events x 2), two zero bytes, then 4 bytes per event: u16 delay after the event in ms, code, flags. Flags are `B0` press and `30` release for a key (code is the HID usage), `90` and `10` for a mouse button (code is the button bit). Blocks start at address 400, one after another. The driver rewrites the index and all blocks on every change, and uses delays of 5 to 60000.
 
 ## Never send
 

@@ -4,6 +4,7 @@ mod hidraw;
 mod keyboard;
 mod keys;
 mod lighting;
+mod macros;
 mod protocol;
 mod settings;
 
@@ -46,6 +47,20 @@ Usage: ak820 <command>
   key <key> default
                   Put back a key's factory action.
 
+  macros          Show the stored macros.
+  macro <1-100> <step>...
+                  Store a macro. Anyone who uses the keyboard can read its
+                  macros, so do not put passwords in them. Steps:
+                    ctrl+c, enter, mouse-left   press and release
+                    \"text:Hello you\"            type, as on a US keyboard
+                    wait:500                    wait, in milliseconds
+                    down:shift, up:shift        hold a key, then release it
+  macro <1-100> clear
+                  Delete a macro.
+  key <key> macro:<1-100>
+                  Make a key run a macro once. Add :x5 to run it 5 times, or
+                  :loop to repeat it until the key is pressed again.
+
   settings        Show the sleep timer and key response time.
   sleep <1-30 | off>
                   Minutes without typing before the lights turn off.
@@ -71,6 +86,9 @@ fn main() -> ExitCode {
             Ok(())
         }
         ["key", name, action] => remap(name, action),
+        ["macros"] => list_macros(),
+        ["macro", number, "clear"] => set_macro(number, None),
+        ["macro", number, ref steps @ ..] if !steps.is_empty() => set_macro(number, Some(steps)),
         ["colors"] => colors(),
         ["color", ref names @ .., color] if !names.is_empty() => color_keys(names, color),
         ["settings"] => settings(),
@@ -276,6 +294,52 @@ fn actions() {
         println!("  {name}");
     }
     println!("\nCombinations: one or two of ctrl, shift, alt, win, then a key, like ctrl+shift+t");
+    println!("Macros: macro:1, macro:1:x5 or macro:1:loop");
+}
+
+fn macro_space(keyboard: &Keyboard<File>) -> Result<u16, String> {
+    let (info, _) = keyboard.device_info().map_err(|e| e.to_string())?;
+    Ok(info.macro_space)
+}
+
+fn list_macros() -> Result<(), String> {
+    let keyboard = open_keyboard()?;
+    let space = macro_space(&keyboard)?;
+    let (_, stored) = keyboard.macros(space).map_err(|e| e.to_string())?;
+    if stored.is_empty() {
+        println!("no macros stored");
+    }
+    for (slot, data) in stored {
+        println!("{:<4} {}", slot + 1, macros::describe(&data));
+    }
+    Ok(())
+}
+
+fn set_macro(number: &str, steps: Option<&[&str]>) -> Result<(), String> {
+    let slot = macros::parse_slot(number)?;
+    let new = steps.map(macros::parse).transpose()?;
+    let keyboard = open_keyboard()?;
+    if new.is_none() {
+        for (layer, prefix) in [(Layer::Base, ""), (Layer::Fn, "fn+")] {
+            let table = keyboard.key_table(layer).map_err(|e| e.to_string())?;
+            let runs = |range: std::ops::Range<usize>| {
+                let entry = table[range].first_chunk().copied();
+                entry.and_then(keys::macro_slot) == Some(slot as u8)
+            };
+            if let Some((name, _)) = keys::all().find(|(_, range)| runs(range.clone())) {
+                return Err(format!(
+                    "{prefix}{name} runs this macro; first use: key {prefix}{name} default"
+                ));
+            }
+        }
+    }
+    let space = macro_space(&keyboard)?;
+    let done = if new.is_some() { "stored" } else { "deleted" };
+    keyboard
+        .set_macro(slot, new, space)
+        .map_err(|e| e.to_string())?;
+    println!("macro {number} {done} and confirmed");
+    Ok(())
 }
 
 fn colors() -> Result<(), String> {
@@ -333,6 +397,13 @@ fn remap(name: &str, action: &str) -> Result<(), String> {
         Some(entry) => entry,
         None => keyboard.default_entry(key).map_err(|e| e.to_string())?,
     };
+    if let Some(slot) = keys::macro_slot(new) {
+        let space = macro_space(&keyboard)?;
+        let (_, stored) = keyboard.macros(space).map_err(|e| e.to_string())?;
+        if !stored.iter().any(|(s, _)| *s == usize::from(slot)) {
+            return Err(format!("macro {} is empty", slot + 1));
+        }
+    }
     let previous = keyboard.set_key(key, new).map_err(|e| e.to_string())?;
     let (from, to) = (keys::describe(previous), keys::describe(new));
     println!("{name}: {from} -> {to}, confirmed");

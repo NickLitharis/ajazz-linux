@@ -1,12 +1,18 @@
 //! Key positions, key actions and their stored form. See PROTOCOL.md.
 
+use crate::macros;
+
 pub type Entry = [u8; 4];
 
+const MOUSE: u8 = 1;
+const MOUSE_BUTTON: u8 = 1;
 const KEYBOARD: u8 = 2;
+const MACRO: u8 = 6;
 const COMBINATION: u8 = 7;
 const FUNCTION: u8 = 13;
 
 const LEFT_CTRL: u8 = 224;
+pub const LEFT_SHIFT: u8 = 225;
 const RIGHT_WIN: u8 = 231;
 
 /// The Fn key's position. It cannot be remapped.
@@ -389,7 +395,43 @@ pub fn actions() -> impl Iterator<Item = &'static str> {
     OTHER.iter().map(|(name, _)| *name).chain(keys)
 }
 
-fn usage(name: &str) -> Option<u8> {
+/// The bit for a mouse button such as `mouse-left`.
+pub fn mouse_button(name: &str) -> Option<u8> {
+    OTHER.iter().find_map(|(n, entry)| match *entry {
+        [MOUSE, MOUSE_BUTTON, bit, 0] if *n == name && bit != 0 => Some(bit),
+        _ => None,
+    })
+}
+
+pub fn mouse_button_name(bit: u8) -> Option<&'static str> {
+    OTHER
+        .iter()
+        .find_map(|(name, entry)| (*entry == [MOUSE, MOUSE_BUTTON, bit, 0]).then_some(*name))
+}
+
+/// The macro slot that an entry runs.
+pub fn macro_slot(entry: Entry) -> Option<u8> {
+    match entry {
+        [MACRO, slot, ..] => Some(slot),
+        _ => None,
+    }
+}
+
+/// Parses what follows `macro:`: a number, then optionally `:x<times>` or `:loop`.
+fn parse_macro(text: &str) -> Result<Entry, String> {
+    let (number, mode) = text.split_once(':').unwrap_or((text, ""));
+    let slot = macros::parse_slot(number)? as u8;
+    let times = || mode.strip_prefix('x')?.parse().ok().filter(|t| *t > 0);
+    match mode {
+        "" => Ok([MACRO, slot, 0, 0]),
+        "loop" => Ok([MACRO, slot, 2, 0]),
+        _ => times().map(|times| [MACRO, slot, 1, times]).ok_or(format!(
+            "unknown macro mode {mode:?}; use x1 to x255, or loop"
+        )),
+    }
+}
+
+pub fn usage(name: &str) -> Option<u8> {
     let name = ALIASES
         .iter()
         .find_map(|(alias, full)| (*alias == name).then_some(*full))
@@ -399,7 +441,7 @@ fn usage(name: &str) -> Option<u8> {
         .find_map(|&(n, usage)| (n == name).then_some(usage))
 }
 
-fn name(usage: u8) -> Option<&'static str> {
+pub fn name(usage: u8) -> Option<&'static str> {
     NAMES
         .iter()
         .find_map(|&(name, u)| (u == usage).then_some(name))
@@ -414,6 +456,9 @@ pub fn parse_action(text: &str) -> Result<Entry, String> {
     let text = text.to_ascii_lowercase();
     if let Some((_, entry)) = OTHER.iter().find(|(name, _)| *name == text) {
         return Ok(*entry);
+    }
+    if let Some(text) = text.strip_prefix("macro:") {
+        return parse_macro(text);
     }
     let parts = text
         .split('+')
@@ -450,7 +495,9 @@ pub fn describe(entry: Entry) -> String {
             .map(name)
             .collect::<Option<Vec<_>>>()
             .map(|names| names.join("+")),
-        [6, slot, ..] => Some(format!("macro {slot}")),
+        [MACRO, slot, 0, 0] => Some(format!("macro:{}", u16::from(slot) + 1)),
+        [MACRO, slot, 1, times] => Some(format!("macro:{}:x{times}", u16::from(slot) + 1)),
+        [MACRO, slot, 2, 0] => Some(format!("macro:{}:loop", u16::from(slot) + 1)),
         [FUNCTION, a, b, c] => {
             let id = u32::from_be_bytes([0, a, b, c]);
             FUNCTIONS
@@ -547,6 +594,21 @@ mod tests {
     }
 
     #[test]
+    fn macro_actions_round_trip() {
+        for (text, entry) in [
+            ("macro:1", [6, 0, 0, 0]),
+            ("macro:100:x255", [6, 99, 1, 255]),
+            ("macro:4:loop", [6, 3, 2, 0]),
+        ] {
+            assert_eq!(parse_action(text), Ok(entry));
+            assert_eq!(describe(entry), text);
+        }
+        for bad in ["macro:", "macro:0", "macro:101", "macro:1:x0", "macro:1:2"] {
+            assert!(parse_action(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
     fn finds_lights() {
         assert_eq!(
             parse_lights(&["W", "fn", "home"]),
@@ -562,7 +624,7 @@ mod tests {
     #[test]
     fn describes_stored_functions_and_unknown_entries() {
         assert_eq!(describe([13, 0, 0, 1]), "(factory reset)");
-        assert_eq!(describe([6, 3, 0, 0]), "macro 3");
+        assert_eq!(describe([6, 3, 9, 0]), "unknown 06 03 09 00");
         assert_eq!(describe([0xFE, 0xFF, 0xD9, 0xFF]), "unknown fe ff d9 ff");
         assert_eq!(describe([2, 1, 4, 0]), "unknown 02 01 04 00");
     }

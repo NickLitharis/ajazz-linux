@@ -9,6 +9,7 @@ use std::time::Duration;
 use crate::hidraw::transact;
 use crate::keys::{Entry, Key, Layer};
 use crate::lighting::Lighting;
+use crate::macros;
 use crate::protocol::{CHUNK_LEN, DeviceInfo, Read, Write, payload, request, write_request};
 use crate::settings::Setting;
 
@@ -18,6 +19,9 @@ const MACRO_INDEX_LEN: usize = 400;
 const KEY_TABLE_LEN: usize = 512;
 const SETTINGS_LEN: usize = 56;
 const COLORS_LEN: usize = 512;
+
+/// The slot and stored form of each macro, in slot order.
+pub type Macros = Vec<(usize, Vec<u8>)>;
 
 pub struct Keyboard<D>(pub D);
 
@@ -31,7 +35,7 @@ pub struct Backup {
     pub key_colors: Vec<u8>,
     pub macro_index: Vec<u8>,
     /// Slot number and stored block, header included.
-    pub macros: Vec<(usize, Vec<u8>)>,
+    pub macros: Macros,
 }
 
 impl<D: AsFd> Keyboard<D> {
@@ -54,14 +58,7 @@ impl<D: AsFd> Keyboard<D> {
         let fn_keys = self.read(Read::FnKeys, 0, 512)?;
         let lighting = self.lighting()?;
         let key_colors = self.key_colors()?;
-        let macro_index = self.read(Read::Macros, 0, MACRO_INDEX_LEN)?;
-        let mut macros = Vec::new();
-        for (slot, entry) in macro_index.as_chunks::<4>().0.iter().enumerate() {
-            let address = u32::from_le_bytes(*entry);
-            if address != 0 {
-                macros.push((slot, self.read_macro(slot, address, macro_space)?));
-            }
-        }
+        let (macro_index, macros) = self.macros(macro_space)?;
         Ok(Backup {
             settings,
             keys,
@@ -71,6 +68,58 @@ impl<D: AsFd> Keyboard<D> {
             macro_index,
             macros,
         })
+    }
+
+    /// Reads the macro index, and the stored form of each macro with its slot.
+    /// `space` comes from the device info.
+    pub fn macros(&self, space: u16) -> io::Result<(Vec<u8>, Macros)> {
+        let index = self.read(Read::Macros, 0, MACRO_INDEX_LEN)?;
+        let mut macros = Vec::new();
+        for (slot, entry) in index.as_chunks::<4>().0.iter().enumerate() {
+            let address = u32::from_le_bytes(*entry);
+            if address != 0 {
+                macros.push((slot, self.read_macro(slot, address, space)?));
+            }
+        }
+        Ok((index, macros))
+    }
+
+    /// Stores a macro, or deletes it if `new` is `None`, and confirms what is stored.
+    pub fn set_macro(&self, slot: usize, new: Option<Vec<u8>>, space: u16) -> io::Result<()> {
+        let (_, current) = self.macros(space)?;
+        let mut wanted = current.clone();
+        wanted.retain(|(s, _)| *s != slot);
+        wanted.extend(new.map(|stored| (slot, stored)));
+        wanted.sort_unstable();
+        if wanted == current {
+            return Ok(());
+        }
+        let mut index = vec![0; MACRO_INDEX_LEN];
+        let mut blocks = Vec::new();
+        for (slot, stored) in &wanted {
+            let address = (MACRO_INDEX_LEN + blocks.len()) as u32;
+            index[slot * 4..][..4].copy_from_slice(&address.to_le_bytes());
+            blocks.extend_from_slice(stored);
+        }
+        let needed = MACRO_INDEX_LEN + blocks.len();
+        if needed > space.into() {
+            return Err(invalid(format!(
+                "the macros need {needed} bytes, but the keyboard has {space}; nothing written"
+            )));
+        }
+        self.write_macros(&index, &blocks)?;
+        if self.macros(space)?.1 != wanted {
+            return Err(invalid(
+                "the macros are not stored as intended; restore a backup".into(),
+            ));
+        }
+        Ok(())
+    }
+
+    fn write_macros(&self, index: &[u8], blocks: &[u8]) -> io::Result<()> {
+        // As in the official driver, only the data after the index is marked as last.
+        self.write(Write::Macros, 0, index, false)?;
+        self.write(Write::Macros, MACRO_INDEX_LEN as u16, blocks, true)
     }
 
     fn read_macro(&self, slot: usize, address: u32, space: u16) -> io::Result<Vec<u8>> {
@@ -84,9 +133,8 @@ impl<D: AsFd> Keyboard<D> {
         if usize::from(start) < MACRO_INDEX_LEN || available < 4 {
             return Err(outside());
         }
-        let mut block = self.read(Read::Macros, start, 4)?;
-        // The header counts two per event; each event takes four bytes.
-        let events = usize::from(u16::from_le_bytes([block[0], block[1]]) / 2);
+        let mut block = self.read(Read::Macros, start, macros::HEADER_LEN)?;
+        let events = macros::event_count([block[0], block[1], block[2], block[3]]);
         if 4 + events * 4 > available {
             return Err(outside());
         }
@@ -249,13 +297,8 @@ impl<D: AsFd> Keyboard<D> {
                 return self.write(region, 0, backup.lighting.as_bytes(), true);
             }
             Write::Macros => {
-                // As in the official driver, only the data after the index is marked as last.
-                self.write(region, 0, &backup.macro_index, false)?;
                 let blocks = backup.macro_blocks().map_err(invalid)?;
-                if blocks.is_empty() {
-                    return Ok(());
-                }
-                return self.write(region, MACRO_INDEX_LEN as u16, &blocks, true);
+                return self.write_macros(&backup.macro_index, &blocks);
             }
         };
         self.write(region, 0, data, true)
@@ -376,8 +419,7 @@ impl Backup {
             }
             let bad = || format!("macro {slot} does not match the macro index");
             let (_, block) = macros.next().filter(|(s, _)| *s == slot).ok_or_else(bad)?;
-            let header = block.first_chunk::<4>().ok_or_else(bad)?;
-            let events = usize::from(u16::from_le_bytes([header[0], header[1]]) / 2);
+            let events = macros::event_count(*block.first_chunk().ok_or_else(bad)?);
             let start = address.checked_sub(MACRO_INDEX_LEN).ok_or_else(bad)?;
             if block.len() != 4 + events * 4 || address + block.len() > usize::from(u16::MAX) {
                 return Err(bad());
@@ -524,6 +566,56 @@ mod tests {
         assert_eq!(keys.len(), 10);
         assert_eq!(keys[9][2..7], [8, 0xF8, 0x01, 0, 1]);
         assert!(keys[..9].iter().all(|r| r[2] == 56 && r[6] == 0));
+    }
+
+    #[test]
+    fn setting_a_macro_keeps_the_others() {
+        let old = memory()[5][400..484].to_vec();
+        let new = macros::parse(&["ctrl+c"]).unwrap();
+        for slot in [0, 99] {
+            let (_, _, after) = with_fake(
+                memory(),
+                |_| {},
+                |keyboard| keyboard.set_macro(slot, Some(new.clone()), 3072).unwrap(),
+            );
+            let mut expected = [(2, old.clone()), (slot, new.clone())];
+            expected.sort();
+            assert_eq!(backup_of(after).macros, expected);
+        }
+    }
+
+    #[test]
+    fn deletes_and_replaces_macros() {
+        let new = macros::parse(&["a"]).unwrap();
+        let (_, _, after) = with_fake(
+            memory(),
+            |_| {},
+            |keyboard| keyboard.set_macro(2, Some(new.clone()), 3072).unwrap(),
+        );
+        assert_eq!(backup_of(after.clone()).macros, [(2, new)]);
+        let (_, requests, after) = with_fake(
+            after,
+            |_| {},
+            |keyboard| keyboard.set_macro(2, None, 3072).unwrap(),
+        );
+        assert_eq!(after[5][..400], [0; 400]);
+        assert!(requests.iter().all(|r| [0x15, 0x25].contains(&r[1])));
+    }
+
+    #[test]
+    fn refuses_macros_that_do_not_fit() {
+        // 400 for the index, 84 for the macro already there, 4 for the header.
+        for (events, fits) in [((3072 - 488) / 4, true), ((3072 - 488) / 4 + 1, false)] {
+            let mut large = vec![0; 4 + events * 4];
+            large[..2].copy_from_slice(&(events as u16 * 2).to_le_bytes());
+            let (result, requests, _) = with_fake(
+                memory(),
+                |_| {},
+                |keyboard| keyboard.set_macro(0, Some(large), 3072),
+            );
+            assert_eq!(result.is_ok(), fits);
+            assert_eq!(requests.iter().any(|r| r[1] == 0x25), fits);
+        }
     }
 
     #[test]
