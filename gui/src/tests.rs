@@ -322,6 +322,37 @@ fn effects_that_wait_for_keys_say_so() {
 }
 
 #[test]
+fn a_color_can_be_typed_or_picked_on_the_wheel() {
+    use ak820::lighting::Color;
+    let color = |rgb| {
+        Task::Light(Change {
+            color: Some(Color::Rgb(rgb)),
+            ..Change::default()
+        })
+    };
+    let mut window = Window::open(snapshot("static"));
+    window.click("Choose color");
+    let hex = window.harness.get_by_role(eframe::egui::Role::TextInput);
+    hex.focus();
+    window.harness.run();
+    window
+        .harness
+        .key_press_modifiers(eframe::egui::Modifiers::COMMAND, eframe::egui::Key::A);
+    let hex = window.harness.get_by_role(eframe::egui::Role::TextInput);
+    hex.type_text("#12aB");
+    window.harness.run();
+    assert_eq!(window.tasks(), [], "not a whole color yet");
+    let hex = window.harness.get_by_role(eframe::egui::Role::TextInput);
+    hex.type_text("f0");
+    window.harness.run();
+    assert_eq!(window.tasks(), [color([0x12, 0xAB, 0xF0])]);
+
+    window.click("Color wheel"); // Clicks the middle.
+    let sent = window.tasks();
+    assert_eq!(sent, [color([0xF0; 3])], "the shade stays");
+}
+
+#[test]
 fn profiles_ask_before_losing_changes() {
     let holding = |effect: &str, current: &str| {
         let mut holding = snapshot(effect);

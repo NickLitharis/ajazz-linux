@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 mod app;
+mod color_picker;
 mod keyboard_view;
 mod keys_tab;
 mod lighting_tab;

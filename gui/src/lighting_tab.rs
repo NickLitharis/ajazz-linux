@@ -7,6 +7,7 @@ use ak820::session::Snapshot;
 use eframe::egui::{Color32, Grid, Slider, Ui, ecolor::Hsva};
 
 use crate::app::{App, Busy};
+use crate::color_picker::color_button;
 use crate::keyboard_view::{self, Look};
 use crate::text::pretty;
 use crate::worker::Task;
@@ -189,7 +190,7 @@ impl App {
                             },
                         );
                     }
-                    if !rainbow && ui.color_edit_button_srgb(&mut color).changed() {
+                    if !rainbow && color_button(ui, &mut color).changed() {
                         let color = Some(Color::Rgb(color));
                         self.change(
                             lighting,
@@ -230,8 +231,7 @@ impl App {
         ui.label("Click keys, or drag across them, to give them this color.");
         ui.horizontal(|ui| {
             ui.label("Color");
-            ui.color_edit_button_srgb(&mut self.lighting.brush)
-                .on_hover_text("Choose any color");
+            color_button(ui, &mut self.lighting.brush);
             ui.add_space(8.0);
             for (name, color) in SWATCHES {
                 let [red, green, blue] = color;
@@ -268,7 +268,7 @@ impl App {
                 }
                 ui.checkbox(&mut self.lighting.music_rainbow, "Rainbow bars");
                 if !self.lighting.music_rainbow {
-                    ui.color_edit_button_srgb(&mut self.lighting.music_color);
+                    color_button(ui, &mut self.lighting.music_color);
                 }
             });
             if link != Link::Cable {
