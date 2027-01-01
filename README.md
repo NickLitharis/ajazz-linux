@@ -1,32 +1,58 @@
-# ak820
+# AK820 Pro for Linux
 
-Changes the keys, lighting, macros, settings and screen of an AJAZZ AK820 Pro on Linux.
+Make your AJAZZ AK820 Pro keyboard your own: paint its lights, change what its keys do, and put your own picture on its little screen. No Windows needed.
 
-It supports the revision with USB ID `0c45:880d`. Check yours with `lsusb`.
+![The Lighting page, with a sunset painted across the keys](docs/lighting.png)
+
+## What you can do
+
+- **Light it up.** Choose from 19 effects, or paint every key in your own color.
+- **See your music.** The keys dance to whatever your computer is playing.
+- **Change any key.** Make Caps Lock an Escape key, or let one key do one thing when tapped and another when held.
+- **Save yourself some typing.** One key can type a sentence, press a series of keys or open an app.
+- **Decorate the screen.** Show a photo or an animated GIF.
+- **Switch setups.** Keep one for games and one for late at night, and change between them with a click.
+
+It is a small, fast app made for Linux. Your changes are stored in the keyboard, so they stay when you close the app.
+
+## Will it work with my keyboard?
+
+The AK820 Pro was made in several versions that look the same. This app is for one of them. To check yours, connect it with its cable, open a terminal and run:
+
+```sh
+lsusb | grep -i 0c45:880d
+```
+
+If you see a line of text, your keyboard is the right one. If nothing appears, the app will not work with it.
 
 ## Install
 
-Building needs Rust 1.95 or newer.
+There is no ready-made download yet, so you build the app yourself. It takes a few minutes.
 
-### Debian, Ubuntu and Mint
+1. Install [Rust](https://rustup.rs), version 1.95 or newer.
+2. Open a terminal in the folder of this project.
+3. On Linux Mint, Ubuntu or Debian, run:
 
-```sh
-packaging/build-deb
-sudo apt install ./target/ak820_*.deb
-```
+   ```sh
+   packaging/build-deb
+   sudo apt install ./target/ak820_*.deb
+   ```
 
-This adds AK820 Pro to the applications menu. To remove it, run `sudo apt remove ak820`.
+4. Open **AK820 Pro** from your applications menu.
 
-### Other systems
+To remove the app, run `sudo apt remove ak820`.
 
-1. Build and install the window app and the command-line tool:
+<details>
+<summary>I use another kind of Linux</summary>
+
+1. Build and install the app:
 
    ```sh
    cargo build --release --workspace
    sudo install target/release/ak820 target/release/ak820-gui /usr/local/bin/
    ```
 
-2. Allow your user to change the keyboard:
+2. Let your user change the keyboard:
 
    ```sh
    sudo install -m 644 udev/70-ajazz-ak820pro.rules /etc/udev/rules.d/
@@ -34,28 +60,99 @@ This adds AK820 Pro to the applications menu. To remove it, run `sudo apt remove
    ```
 
 3. Unplug the keyboard and its receiver, and plug them in again.
+4. Start the app with `ak820-gui`.
 
-Showing music on the keys also needs `parec`, from the package `pulseaudio-utils`.
+To show music on the keys, you also need `parec`. It is usually in a package called `pulseaudio-utils`.
 
-## Use
+</details>
 
-Open AK820 Pro from the applications menu, or run `ak820-gui`. Before you change anything, choose Save backup in Settings.
+## First steps
 
-If your keyboard is not the white and purple one, choose yours in Settings, so that the window shows the right colors.
+1. Connect the keyboard with its cable and open the app.
+2. Go to **Settings** and click **Save backup**. With this file you can always go back to how your keyboard was.
+3. Still in **Settings**, choose the picture that looks like your keyboard.
 
-The command-line tool does the same things:
+Now try things out. After you paint, change a key or delete a macro, you have half a minute to click **Undo** at the bottom of the window.
+
+## Paint your keys
+
+1. Open **Lighting** and click **Own colors**.
+2. Pick a color.
+3. Click keys, or drag across them.
+
+**Color all keys** makes a good background to start from. To see your music instead, click **Show music**.
+
+## Change what a key does
+
+![The Keys page, showing what each key does together with Fn](docs/keys.png)
+
+1. Open **Keys** and click a key in the picture.
+2. Choose what it should do.
+3. Click **Save key**.
+
+Click **Together with Fn** to see and change what keys do while you hold Fn. The keys you have changed are violet, and **Back to factory action** brings the old one back.
+
+> **Good to know:** holding Fn+Space resets the keyboard to how it left the factory. To prevent accidents, click **Together with Fn**, then Space, and save the action **Nothing**.
+
+## Let one key do a whole series
+
+![The Macros page, with a macro that types a sentence and presses Enter](docs/macros.png)
+
+1. Open **Macros** and click **New macro**.
+2. Add steps, such as typing text or pressing a key.
+3. Give it a name and click **Save macro**.
+4. Open **Keys**, click the key that should run it, and choose **Macro**.
+
+Do not put passwords in a macro. Anyone who uses the keyboard can read them.
+
+Opening apps works on the Cinnamon desktop of Linux Mint. The app adds a shortcut to your system settings for it, which you can find under Keyboard, Shortcuts, Custom Shortcuts. It stays there when you delete the macro.
+
+## Put a picture on the screen
+
+![The Screen page, with a sunset ready to send](docs/screen.png)
+
+1. Open **Screen** and click **Choose a picture**, or drop one on the window.
+2. See how it will look, and choose whether it fills the screen or is shown whole.
+3. Click **Send to keyboard**. A long animation can take up to 3 minutes.
+
+The new picture replaces the one on the keyboard, and that one cannot be saved first. Press Fn+Delete on the keyboard to switch between the picture and the clock.
+
+## Switch between setups
+
+![The Profiles page, with the profiles Games, Late night and Sunset](docs/profiles.png)
+
+A profile remembers your keys, lighting, macros and settings. Set up the keyboard the way you like, open **Profiles**, and save it under a name. Later, click **Use** to go back to it, or choose it at the bottom left of the window.
+
+## Cable or wireless?
+
+| | Cable | Wireless receiver | Bluetooth |
+| --- | --- | --- | --- |
+| Lighting effects, keys, macros, settings | Yes | Yes | No |
+| Own colors, Fn keys, clock | Yes | Not tested | No |
+| Music on the keys, screen pictures | Yes | No | No |
+
+This is about making changes, and the cable is the surest way. Once made, your changes stay in the keyboard however you connect it. Music is the exception: the app sends it live, so it needs the cable all the time.
+
+## If something goes wrong
+
+- **The app does not find the keyboard.** Connect the cable, and unplug and replug the keyboard once after installing. Then check that [your keyboard is the right version](#will-it-work-with-my-keyboard).
+- **The music lights stay dark.** Play some sound on the computer. When you stop the music lights, your normal lights come back after a few seconds.
+- **A macro types the wrong letters.** Set your computer to an English (US) keyboard layout.
+- **I want everything back as it was.** Go to **Settings**, click **Restore a backup**, and choose the file you saved.
+
+## For people who like the terminal
+
+Everything in the window can also be done with the command `ak820`:
 
 ```sh
-ak820 backup my-keyboard.txt
+ak820 light waves --color ff5a00
+ak820 key caps-lock esc
+ak820 profile use Games
 ak820 --help
 ```
 
-A profile holds your keys, lighting, macros and settings, so that you can switch between setups. Save and use them in Profiles, switch and save at the bottom left of the window, or run `ak820 profile save Games` and `ak820 profile use Games`. They are kept on this computer, in `~/.local/share/ak820/profiles`.
+Profiles and the names of your macros are kept in `~/.local/share/ak820`. If you are curious how the app talks to the keyboard, read [PROTOCOL.md](PROTOCOL.md).
 
-You can give macros names. The keyboard has no room for them, so they are kept on this computer, in `~/.local/share/ak820/macro-names.txt`.
+---
 
-On the Cinnamon desktop of Linux Mint, a macro can also open apps. The window adds a shortcut for each app to the system settings, under Keyboard, Shortcuts, Custom Shortcuts. These shortcuts belong to this computer, so on another one the macro does nothing until you choose the app again. They stay when you delete a macro, and you can remove them there.
-
-Backups and profiles do not include the screen picture.
-
-Holding Fn+Space resets the keyboard to its factory settings. To turn that off, open Keys, choose Together with Fn, click Space, and save the action Nothing. Or run `ak820 key fn+space none`.
+This is an independent project. It is not made or supported by AJAZZ.
