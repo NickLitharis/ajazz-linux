@@ -353,6 +353,45 @@ fn a_color_can_be_typed_or_picked_on_the_wheel() {
 }
 
 #[test]
+fn the_lighting_tab_saves_profiles() {
+    use eframe::egui::{Key, Role};
+    let holding = |effect: &str| {
+        let mut holding = snapshot(effect);
+        holding.profiles = vec![Profile {
+            name: "Games".into(),
+            saved: Ok(snapshot("waves").stored),
+        }];
+        holding.profile = Some("Games".into());
+        holding
+    };
+    let save = |name: &str| [Task::SaveProfile(name.into())];
+    let type_name = |window: &mut Window, name: &str| {
+        window.harness.get_by_role(Role::TextInput).focus();
+        window.harness.run();
+        window.harness.get_by_role(Role::TextInput).type_text(name);
+        window.harness.run();
+        window.harness.key_press(Key::Enter);
+        window.harness.run();
+    };
+
+    let mut window = Window::open(holding("fire"));
+    window.click("Save profile");
+    window.click("Save changes in Games");
+    assert_eq!(window.tasks(), save("Games"));
+    assert!(window.harness.query_by_label("Cancel").is_none());
+
+    window.done(Ok(""), holding("waves"));
+    window.click("Save profile");
+    let changes = window.harness.query_by_label("Save changes in Games");
+    assert!(changes.is_none(), "nothing changed");
+    type_name(&mut window, "Games");
+    assert_eq!(window.tasks(), [], "the name is taken");
+    type_name(&mut window, " 2 ");
+    assert_eq!(window.tasks(), save("Games 2"));
+    assert!(window.harness.query_by_label("Cancel").is_none());
+}
+
+#[test]
 fn profiles_ask_before_losing_changes() {
     let holding = |effect: &str, current: &str| {
         let mut holding = snapshot(effect);

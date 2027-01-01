@@ -4,7 +4,7 @@ use ak820::hidraw::Link;
 use ak820::keys;
 use ak820::lighting::{Change, Color, EFFECTS, Lighting};
 use ak820::session::Snapshot;
-use eframe::egui::{Color32, Grid, Slider, Ui, ecolor::Hsva};
+use eframe::egui::{Align, Color32, Grid, Layout, Slider, Ui, ecolor::Hsva};
 
 use crate::app::{App, Busy};
 use crate::color_picker::color_button;
@@ -90,7 +90,15 @@ impl App {
 
         let lighting = &mut snapshot.stored.lighting;
         self.effects(ui, lighting);
-        self.options(ui, lighting);
+        ui.add_space(4.0);
+        ui.horizontal_top(|ui| {
+            self.options(ui, lighting);
+            ui.with_layout(Layout::right_to_left(Align::TOP), |ui| {
+                if ui.button("Save profile").clicked() {
+                    self.ask_to_save();
+                }
+            });
+        });
         if custom {
             self.brush(ui);
         }
@@ -139,7 +147,6 @@ impl App {
         let Some(effect) = lighting.effect() else {
             return;
         };
-        ui.add_space(4.0);
         Grid::new("options").num_columns(2).show(ui, |ui| {
             let label = ui.label("Brightness");
             let mut level = lighting.brightness();

@@ -48,7 +48,7 @@ ak820 backup my-keyboard.txt
 ak820 --help
 ```
 
-A profile holds your keys, lighting, macros and settings, so that you can switch between setups. Save and use them in Profiles, or run `ak820 profile save Games` and `ak820 profile use Games`. They are kept on this computer, in `~/.local/share/ak820/profiles`.
+A profile holds your keys, lighting, macros and settings, so that you can switch between setups. Save and use them in Profiles, save them with the button in Lighting, or run `ak820 profile save Games` and `ak820 profile use Games`. They are kept on this computer, in `~/.local/share/ak820/profiles`.
 
 Backups and profiles do not include the screen picture.
 

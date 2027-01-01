@@ -1,8 +1,8 @@
 //! Named setups to switch between.
 
-use ak820::profiles;
+use ak820::profiles::{self, Profile};
 use ak820::session::Snapshot;
-use eframe::egui::{Button, Grid, Id, Modal, RichText, TextEdit, Ui};
+use eframe::egui::{Button, Grid, Id, Key, Modal, RichText, TextEdit, Ui};
 
 use crate::app::App;
 use crate::text::sentence;
@@ -16,9 +16,40 @@ pub struct ProfilesTab {
 }
 
 enum Question {
+    /// How to save what the keyboard holds now.
+    Save,
     /// The profile to use, and the current one if it has changed.
     Switch(String, Option<String>),
     Delete(String),
+}
+
+impl ProfilesTab {
+    /// Asks for a name. Returns what to do once the user has chosen one.
+    fn new_profile(&mut self, ui: &mut Ui, existing: &[Profile]) -> Option<Task> {
+        let (chosen, problem) = ui
+            .horizontal(|ui| {
+                let label = ui.label("Name");
+                let field = TextEdit::singleline(&mut self.name).desired_width(220.0);
+                let field = ui.add(field).labelled_by(label.id);
+                let name = self.name.trim();
+                let taken = existing.iter().any(|profile| profile.name == name);
+                let problem = match profiles::check(name) {
+                    _ if name.is_empty() => Some(String::new()),
+                    Ok(()) if taken => Some("You already have a profile with this name.".into()),
+                    checked => checked.err().map(|problem| sentence(&problem)),
+                };
+                let save = ui.add_enabled(problem.is_none(), Button::new("Save profile"));
+                let enter = field.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter));
+                (save.clicked() || enter, problem)
+            })
+            .inner;
+        // Below the field, because a narrow window has no room beside it.
+        if let Some(problem) = problem {
+            ui.label(problem);
+            return None;
+        }
+        chosen.then(|| Task::SaveProfile(std::mem::take(&mut self.name).trim().to_owned()))
+    }
 }
 
 impl App {
@@ -77,28 +108,14 @@ impl App {
         }
 
         ui.label("Save how your keyboard is now as a new profile:");
-        ui.horizontal(|ui| {
-            let label = ui.label("Name");
-            let field = TextEdit::singleline(&mut self.profiles.name).desired_width(220.0);
-            let field = ui.add(field).labelled_by(label.id);
-            let name = self.profiles.name.trim().to_owned();
-            let taken = snapshot.profiles.iter().any(|p| p.name == name);
-            let problem = match profiles::check(&name) {
-                _ if name.is_empty() => Some(String::new()),
-                Ok(()) if taken => Some("You already have a profile with this name.".into()),
-                checked => checked.err().map(|problem| sentence(&problem)),
-            };
-            let save = ui.add_enabled(problem.is_none(), Button::new("Save profile"));
-            let enter =
-                field.lost_focus() && ui.input(|input| input.key_pressed(eframe::egui::Key::Enter));
-            if save.clicked() || (enter && problem.is_none()) {
-                self.profiles.name.clear();
-                self.send(Task::SaveProfile(name));
-            }
-            if let Some(problem) = problem {
-                ui.label(problem);
-            }
-        });
+        if let Some(task) = self.profiles.new_profile(ui, &snapshot.profiles) {
+            self.send(task);
+        }
+    }
+
+    /// Opens the window that `confirm_profile` shows.
+    pub fn ask_to_save(&mut self) {
+        self.profiles.asking = Some(Question::Save);
     }
 
     /// Uses a profile at once if nothing gets lost.
@@ -121,10 +138,34 @@ impl App {
         let Some(question) = self.profiles.asking.take() else {
             return;
         };
+        let Ok(snapshot) = &self.snapshot else {
+            return; // Unplugged in the meantime.
+        };
         let mut task = None;
         let modal = Modal::new(Id::unique("profile")).show(ui.ctx(), |ui| {
             ui.set_width(440.0);
             match &question {
+                Question::Save => {
+                    ui.heading("Save profile");
+                    ui.label("A profile holds your keys, lighting, macros and settings.");
+                    let changed = snapshot
+                        .current_profile()
+                        .filter(|current| !snapshot.holds(current));
+                    if let Some(Profile { name, .. }) = changed {
+                        ui.add_space(4.0);
+                        if ui.button(format!("Save changes in {name}")).clicked() {
+                            task = Some(Task::SaveProfile(name.clone()));
+                        }
+                        ui.add_space(4.0);
+                        ui.label("Or save it as a new profile:");
+                    }
+                    if let Some(new) = self.profiles.new_profile(ui, &snapshot.profiles) {
+                        task = Some(new);
+                    }
+                    if ui.button("Cancel").clicked() {
+                        ui.close();
+                    }
+                }
                 Question::Switch(name, changed) => {
                     let switch = |keep| {
                         let name = name.clone();

@@ -48,7 +48,7 @@ pub enum Busy {
 pub struct App {
     pub worker: Worker,
     /// What the keyboard holds, or the reason why that is unknown.
-    snapshot: Result<Box<Snapshot>, String>,
+    pub snapshot: Result<Box<Snapshot>, String>,
     /// Tasks that have not ended.
     pending: usize,
     pub busy: Option<Busy>,
