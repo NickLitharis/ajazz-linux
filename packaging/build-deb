@@ -1,0 +1,49 @@
+#!/bin/sh
+# Builds target/ak820_<version>_<architecture>.deb.
+set -eu
+umask 022
+cd "$(dirname "$0")/.."
+cargo build --release --workspace
+
+version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
+arch=$(dpkg --print-architecture)
+libc=$(dpkg-query -W -f '${Version}' libc6 | cut -d - -f 1)
+root=$(mktemp -d)
+trap 'rm -rf "$root"' EXIT
+chmod 755 "$root"
+
+install -Dm755 -t "$root/usr/bin" target/release/ak820 target/release/ak820-gui
+install -Dm644 -t "$root/usr/lib/udev/rules.d" udev/70-ajazz-ak820pro.rules
+install -Dm644 -t "$root/usr/share/applications" packaging/ak820.desktop
+install -Dm644 -t "$root/usr/share/icons/hicolor/scalable/apps" packaging/ak820.svg
+install -Dm644 packaging/ak820.png "$root/usr/share/icons/hicolor/256x256/apps/ak820.png"
+install -Dm644 -t "$root/usr/share/doc/ak820" README.md
+
+mkdir "$root/DEBIAN"
+# The window libraries are loaded while it runs, so no tool can find them in the program.
+cat > "$root/DEBIAN/control" <<END
+Package: ak820
+Version: $version
+Architecture: $arch
+Maintainer: $(git config user.name) <$(git config user.email)>
+Installed-Size: $(du -sk "$root/usr" | cut -f 1)
+Depends: libc6 (>= $libc), libgcc-s1, libegl1, libgl1, libwayland-client0, libwayland-egl1, libx11-6, libx11-xcb1, libxcursor1, libxi6, libxkbcommon0, libxkbcommon-x11-0, xdg-desktop-portal
+Recommends: pulseaudio-utils, zenity
+Section: utils
+Priority: optional
+Description: Settings for the AJAZZ AK820 Pro keyboard
+ Changes the keys, lighting, macros, settings and screen of the AK820 Pro
+ revision with USB ID 0c45:880d, in a window or from the command line.
+END
+cat > "$root/DEBIAN/postinst" <<'END'
+#!/bin/sh
+set -e
+# Applies the permission rule to a keyboard that is already connected.
+if [ "$1" = configure ] && [ -S /run/udev/control ]; then
+    udevadm control --reload || true
+    udevadm trigger --action=change --subsystem-match=hidraw || true
+fi
+END
+chmod 755 "$root/DEBIAN/postinst"
+
+dpkg-deb --root-owner-group --build "$root" "target/ak820_${version}_$arch.deb"

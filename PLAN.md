@@ -133,10 +133,7 @@ For each feature:
 
 ## Immediate next action
 
-The command-line tool and the window app cover every feature the official driver offers for this keyboard, tested over the cable. Reading and the main changes also work over the wireless receiver; music lighting and screen pictures need the cable. Next, in this order:
-
-1. Let the user try the window app, and fix what they find.
-2. Package both programs, with a menu entry and the permission rule.
+The command-line tool and the window app cover every feature the official driver offers for this keyboard, tested over the cable. Reading and the main changes also work over the wireless receiver; music lighting and screen pictures need the cable. `packaging/build-deb` builds a Debian package with both programs, a menu entry and the permission rule. Next, let the user try the installed app, and fix what they find.
 
 Get the user's approval before the first write to any new region. Backups are in `backups/`, which Git ignores because macros can contain passwords.
 

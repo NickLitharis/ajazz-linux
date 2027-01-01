@@ -6,7 +6,20 @@ It supports the revision with USB ID `0c45:880d`. Check yours with `lsusb`.
 
 ## Install
 
-1. Build the window app and the command-line tool. This needs Rust 1.95 or newer.
+Building needs Rust 1.95 or newer.
+
+### Debian, Ubuntu and Mint
+
+```sh
+packaging/build-deb
+sudo apt install ./target/ak820_*.deb
+```
+
+This adds AK820 Pro to the applications menu. To remove it, run `sudo apt remove ak820`.
+
+### Other systems
+
+1. Build and install the window app and the command-line tool:
 
    ```sh
    cargo build --release --workspace
@@ -26,7 +39,7 @@ Showing music on the keys also needs `parec`, from the package `pulseaudio-utils
 
 ## Use
 
-Run `ak820-gui` to open the window. Before you change anything, choose Save backup in Settings.
+Open AK820 Pro from the applications menu, or run `ak820-gui`. Before you change anything, choose Save backup in Settings.
 
 The command-line tool does the same things:
 

@@ -17,9 +17,11 @@ mod worker;
 use eframe::egui;
 
 fn main() -> eframe::Result {
+    let icon = eframe::icon_data::from_png_bytes(include_bytes!("../../packaging/ak820.png"));
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_app_id("ak820")
+            .with_icon(icon.expect("the icon is a valid PNG"))
             .with_inner_size([960.0, 740.0])
             .with_min_inner_size([820.0, 680.0]),
         ..Default::default()

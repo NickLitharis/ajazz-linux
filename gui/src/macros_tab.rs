@@ -48,6 +48,33 @@ impl Draft {
     }
 }
 
+impl MacrosTab {
+    /// Follows what the keyboard holds now.
+    pub fn follow(&mut self, stored: &[(usize, Vec<u8>)]) {
+        self.drafts
+            .retain(|slot, draft| draft.follow(held(stored, *slot)));
+    }
+
+    /// The first macro with work that is not on the keyboard.
+    pub fn unsaved(&self) -> Option<usize> {
+        let empty = |step: &Step| matches!(step, Step::Text(text) if text.is_empty());
+        self.drafts.iter().find_map(|(slot, draft)| {
+            let untouched = draft.stored.is_none() && draft.steps.iter().all(empty);
+            (!draft.is_saved() && !untouched).then_some(*slot)
+        })
+    }
+
+    pub fn open_unsaved(&mut self) {
+        self.open = self.unsaved();
+    }
+}
+
+fn held(stored: &[(usize, Vec<u8>)], slot: usize) -> Option<&Vec<u8>> {
+    stored
+        .iter()
+        .find_map(|(s, data)| (*s == slot).then_some(data))
+}
+
 impl App {
     pub fn macros_tab(&mut self, ui: &mut Ui, snapshot: &Snapshot) {
         let stored = &snapshot.stored.macros;
@@ -56,13 +83,8 @@ impl App {
             ui.label("You can change macros again once they are repaired.");
             return;
         }
-        let held = |slot| {
-            stored
-                .iter()
-                .find_map(|(s, data)| (*s == slot).then_some(data))
-        };
+        let held = |slot| held(stored, slot);
         let MacrosTab { open, drafts } = &mut self.macros;
-        drafts.retain(|slot, draft| draft.follow(held(*slot)));
         ui.horizontal_wrapped(|ui| {
             for slot in 0..SLOTS {
                 let saved = match (drafts.get(&slot), held(slot)) {

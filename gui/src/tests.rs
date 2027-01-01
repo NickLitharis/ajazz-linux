@@ -263,6 +263,52 @@ fn opening_another_macro_keeps_unsaved_work() {
 }
 
 #[test]
+fn closing_asks_about_unsaved_macros() {
+    use eframe::egui::{ViewportCommand, ViewportEvent, ViewportId};
+    fn close(window: &mut Window) -> bool {
+        let viewport = |window: &mut Window, close: bool| {
+            let viewports = &mut window.harness.input_mut().viewports;
+            let events = &mut viewports.get_mut(&ViewportId::ROOT).unwrap().events;
+            events.clear();
+            events.extend(close.then_some(ViewportEvent::Close));
+        };
+        viewport(window, true);
+        window.harness.step();
+        let output = &window.harness.output().viewport_output[&ViewportId::ROOT];
+        let refused = output.commands.contains(&ViewportCommand::CancelClose);
+        viewport(window, false);
+        window.harness.run();
+        !refused
+    }
+
+    let mut window = Window::open(snapshot("breathing"));
+    window.click("Macros");
+    window.click("Macro 1");
+    window.click("New macro");
+    assert!(close(&mut window), "nothing was written yet");
+
+    window.click("Press a key");
+    window.click("Settings");
+    assert!(!close(&mut window));
+    window.click("Keep editing");
+    window.harness.get_by_label("Macro 2 (not saved)");
+
+    window.click("Save macro");
+    window.click("Settings");
+    let mut saved = snapshot("breathing");
+    let enter = macros::parse(&["enter"]).unwrap();
+    saved.stored.macros.push((1, enter));
+    window.done(Ok("Macro saved"), saved);
+    assert!(close(&mut window), "everything is saved");
+
+    window.click("Macros");
+    window.click("Press a key");
+    assert!(!close(&mut window));
+    window.click("Close without saving");
+    assert!(close(&mut window), "the user agreed");
+}
+
+#[test]
 fn a_search_starts_empty_every_time() {
     let mut window = Window::open(snapshot("breathing"));
     window.click("Keys");

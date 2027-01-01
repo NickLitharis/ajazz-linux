@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=AK820 Pro
+GenericName=Keyboard Settings
+Comment=Change the keys, lights, macros and screen of your AK820 Pro keyboard
+Exec=ak820-gui
+Icon=ak820
+Terminal=false
+Categories=Settings;HardwareSettings;
+Keywords=ajazz;keyboard;rgb;macro;
+StartupWMClass=ak820

@@ -55,6 +55,8 @@ pub struct App {
     pub unsent: Change,
     /// A backup that waits for a yes.
     restoring: Option<PathBuf>,
+    /// Asking whether to close the window without saving the macros.
+    closing: bool,
     pub lighting: LightingTab,
     pub keys: KeysTab,
     pub macros: MacrosTab,
@@ -72,6 +74,7 @@ impl App {
             tab: Tab::Lighting,
             unsent: Change::default(),
             restoring: None,
+            closing: false,
             lighting: LightingTab::default(),
             keys: KeysTab::default(),
             macros: MacrosTab::default(),
@@ -108,6 +111,9 @@ impl App {
                 if self.pending == 0 {
                     self.snapshot = snapshot;
                     if let Ok(snapshot) = &mut self.snapshot {
+                        if !snapshot.macros_damaged && snapshot.unfinished.is_none() {
+                            self.macros.follow(&snapshot.stored.macros);
+                        }
                         let lighting = &mut snapshot.stored.lighting;
                         if let Ok(ahead) = lighting.with(&self.unsent) {
                             *lighting = ahead;
@@ -237,6 +243,32 @@ impl App {
         }
     }
 
+    fn confirm_close(&mut self, ui: &Ui) {
+        if !self.closing {
+            return;
+        }
+        let modal = Modal::new(Id::unique("close")).show(ui.ctx(), |ui| {
+            ui.set_width(420.0);
+            ui.heading("Close without saving?");
+            ui.label("You have macros that are not saved on the keyboard. Closing loses them.");
+            ui.horizontal(|ui| {
+                if ui.button("Keep editing").clicked() {
+                    self.macros.open_unsaved();
+                    self.tab = Tab::Macros;
+                    ui.close();
+                }
+                if ui.button("Close without saving").clicked() {
+                    self.macros = MacrosTab::default();
+                    ui.send_viewport_cmd(ViewportCommand::Close);
+                    ui.close();
+                }
+            });
+        });
+        if modal.should_close() {
+            self.closing = false;
+        }
+    }
+
     fn disconnected(&mut self, ui: &mut Ui, problem: &str) {
         ui.add_space(40.0);
         ui.vertical_centered(|ui| {
@@ -260,9 +292,11 @@ impl eframe::App for App {
             self.handle(event);
         }
         let closing = ctx.input(|input| input.viewport().close_requested());
-        if closing && matches!(self.busy, Some(Busy::Picture(_))) {
-            // Half a picture would stay on the screen.
+        // Half a picture would stay on the screen.
+        let sending = matches!(self.busy, Some(Busy::Picture(_)));
+        if closing && (sending || self.macros.unsaved().is_some()) {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
+            self.closing = !sending;
         }
     }
 
@@ -301,6 +335,7 @@ impl eframe::App for App {
             self.snapshot = taken;
         });
         self.confirm_restore(ui);
+        self.confirm_close(ui);
         // Dragging a slider or a color makes many changes; only the last one is sent.
         if self.unsent != Change::default() && !ui.input(|input| input.pointer.any_down()) {
             let change = std::mem::take(&mut self.unsent);
