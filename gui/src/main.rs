@@ -19,6 +19,7 @@ mod text;
 mod theme;
 mod worker;
 
+use ak820::names;
 use eframe::egui;
 
 fn main() -> eframe::Result {
@@ -37,7 +38,11 @@ fn main() -> eframe::Result {
         Box::new(|cc| {
             theme::apply(&cc.egui_ctx);
             let worker = worker::Worker::start(cc.egui_ctx.clone());
-            Ok(Box::new(app::App::new(worker, models::file())))
+            Ok(Box::new(app::App::new(
+                worker,
+                models::file(),
+                names::file(),
+            )))
         }),
     )
 }

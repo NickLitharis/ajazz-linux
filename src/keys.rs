@@ -283,30 +283,33 @@ const fn media(usage: u16) -> Entry {
     [3, low, high, 0]
 }
 
-/// Built-in functions found on the keyboard's Fn layer. Shown, but not assignable.
+/// The one built-in function that is not offered, because it erases everything.
+const FACTORY_RESET: &str = "factory-reset";
+
+/// Built-in functions found on the keyboard's Fn layer.
 const FUNCTIONS: &[(u32, &str)] = &[
-    (1, "factory reset"),
-    (2, "bluetooth 1"),
-    (3, "bluetooth 2"),
-    (4, "bluetooth 3"),
-    (5, "reconnect wireless"),
-    (11, "next light effect"),
-    (12, "next light color"),
-    (13, "light brightness up"),
-    (14, "light brightness down"),
-    (15, "light speed up"),
-    (16, "light speed down"),
-    (17, "lights off"),
-    (22, "lock win key"),
-    (32, "light direction"),
-    (39, "screen off"),
-    (71, "custom lights 1"),
-    (72, "custom lights 2"),
-    (84, "screen in Chinese"),
-    (85, "screen in English"),
-    (97, "screen animation"),
-    (98, "custom lights 3"),
-    (99, "record custom lights"),
+    (1, FACTORY_RESET),
+    (2, "bluetooth-1"),
+    (3, "bluetooth-2"),
+    (4, "bluetooth-3"),
+    (5, "reconnect-wireless"),
+    (11, "next-light-effect"),
+    (12, "next-light-color"),
+    (13, "light-brightness-up"),
+    (14, "light-brightness-down"),
+    (15, "light-speed-up"),
+    (16, "light-speed-down"),
+    (17, "lights-off"),
+    (22, "lock-win-key"),
+    (32, "light-direction"),
+    (39, "screen-off"),
+    (71, "custom-lights-1"),
+    (72, "custom-lights-2"),
+    (84, "screen-in-chinese"),
+    (85, "screen-in-english"),
+    (97, "screen-animation"),
+    (98, "custom-lights-3"),
+    (99, "record-custom-lights"),
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -421,6 +424,12 @@ pub fn parse_lights(names: &[&str]) -> Result<Vec<usize>, String> {
 pub fn actions() -> impl Iterator<Item = &'static str> {
     let keys = NAMES.iter().map(|(name, _)| *name);
     OTHER.iter().map(|(name, _)| *name).chain(keys)
+}
+
+/// Names of the keyboard's own functions that a key can be given.
+pub fn functions() -> impl Iterator<Item = &'static str> {
+    let names = FUNCTIONS.iter().map(|(_, name)| *name);
+    names.filter(|name| *name != FACTORY_RESET)
 }
 
 /// The bit for a mouse button such as `mouse-left`.
@@ -539,6 +548,12 @@ pub fn parse_action(text: &str) -> Result<Entry, String> {
     if let Some((_, entry)) = OTHER.iter().find(|(name, _)| *name == text) {
         return Ok(*entry);
     }
+    if functions().any(|name| name == text)
+        && let Some((id, _)) = FUNCTIONS.iter().find(|(_, name)| *name == text)
+    {
+        let [_, a, b, c] = id.to_be_bytes();
+        return Ok([FUNCTION, a, b, c]);
+    }
     if let Some(text) = text.strip_prefix("macro:") {
         return parse_macro(text);
     }
@@ -599,7 +614,7 @@ pub fn describe(entry: Entry) -> String {
             let id = u32::from_be_bytes([0, a, b, c]);
             FUNCTIONS
                 .iter()
-                .find_map(|(function, name)| (*function == id).then(|| format!("({name})")))
+                .find_map(|(function, name)| (*function == id).then(|| (*name).to_owned()))
         }
         _ => None,
     };
@@ -629,7 +644,10 @@ mod tests {
 
     #[test]
     fn every_action_round_trips() {
-        for action in actions().chain(["left-ctrl+c", "left-ctrl+left-shift+esc"]) {
+        for action in actions()
+            .chain(functions())
+            .chain(["left-ctrl+c", "left-ctrl+left-shift+esc"])
+        {
             let entry = parse_action(action).unwrap();
             assert_eq!(describe(entry), action);
         }
@@ -664,6 +682,7 @@ mod tests {
             "ctrl+shift+alt+a",
             "right-win+a",
             "ctrl+volume-up",
+            "factory-reset",
         ] {
             assert!(parse_action(action).is_err(), "{action}");
         }
@@ -758,7 +777,7 @@ mod tests {
 
     #[test]
     fn describes_stored_functions_and_unknown_entries() {
-        assert_eq!(describe([13, 0, 0, 1]), "(factory reset)");
+        assert_eq!(describe([13, 0, 0, 1]), "factory-reset");
         assert_eq!(describe([6, 3, 9, 0]), "unknown 06 03 09 00");
         assert_eq!(describe([0xFE, 0xFF, 0xD9, 0xFF]), "unknown fe ff d9 ff");
         assert_eq!(describe([2, 1, 4, 0]), "unknown 02 01 04 00");

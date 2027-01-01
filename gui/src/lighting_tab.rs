@@ -1,6 +1,7 @@
 //! Effects, colors for single keys, and music.
 
 use ak820::hidraw::Link;
+use ak820::keyboard::Backup;
 use ak820::keys;
 use ak820::lighting::{Change, Color, EFFECTS, Lighting, MAX_LEVEL};
 use ak820::session::Snapshot;
@@ -39,6 +40,8 @@ pub struct LightingTab {
     brush: [u8; 3],
     /// Keys touched since the mouse button went down.
     painted: Vec<usize>,
+    /// The colors before that.
+    before: Vec<u8>,
     music_rainbow: bool,
     music_color: [u8; 3],
 }
@@ -49,6 +52,7 @@ impl Default for LightingTab {
             live: None,
             brush: [0, 255, 0],
             painted: Vec::new(),
+            before: Vec::new(),
             music_rainbow: true,
             music_color: [0, 160, 255],
         }
@@ -62,18 +66,15 @@ impl App {
         // Own colors stand still, and painting shows here before the keyboard has it.
         let moving = music || (!custom && snapshot.stored.lighting.effect().is_some());
         let live = self.lighting.live.as_deref().filter(|_| moving);
-        let touched = ui.scope(|ui| {
-            // Stays clear while music plays on it.
-            ui.set_opacity(1.0);
-            keyboard_view::show(ui, self.model, |name, middle| Look {
-                light: match live {
-                    Some(lights) => position(name).and_then(|at| visible(lights[at])),
-                    None => still(snapshot, name, middle),
-                },
-                ..Look::default()
-            })
+        let lit = music || snapshot.stored.lighting.effect().is_some();
+        let touched = keyboard_view::show(ui, self.model, lit, |name, middle| Look {
+            light: match live {
+                Some(lights) => position(name).and_then(|at| visible(lights[at])),
+                None if music => None,
+                None => still(snapshot, name, middle),
+            },
+            ..Look::default()
         });
-        let touched = touched.inner;
         if touched.screen {
             self.tab = Tab::Screen;
         }
@@ -88,6 +89,9 @@ impl App {
             && let Some(position) = touched.pressed.or(touched.clicked).and_then(position)
             && !self.lighting.painted.contains(&position)
         {
+            if self.lighting.painted.is_empty() {
+                self.lighting.before.clone_from(&snapshot.stored.key_colors);
+            }
             self.lighting.painted.push(position);
             let light = &mut snapshot.stored.key_colors[position * 4 + 1..][..3];
             light.copy_from_slice(&self.lighting.brush);
@@ -95,11 +99,17 @@ impl App {
         let released = !ui.input(|input| input.pointer.primary_down());
         if released && !self.lighting.painted.is_empty() {
             let keys = std::mem::take(&mut self.lighting.painted);
-            self.send(Task::Paint(keys, self.lighting.brush));
+            let before = std::mem::take(&mut self.lighting.before);
+            let paint = Task::Paint(keys, self.lighting.brush);
+            self.send_with_undo(paint, Task::Unpaint(before));
         }
 
         let link = snapshot.link;
-        let lighting = &mut snapshot.stored.lighting;
+        let Backup {
+            lighting,
+            key_colors,
+            ..
+        } = &mut snapshot.stored;
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = 12.0;
             let left = ui.available_width() - OPTIONS - 12.0;
@@ -110,10 +120,10 @@ impl App {
             });
             ui.allocate_ui_with_layout(vec2(OPTIONS, 0.0), down, |ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
-                if lighting.effect().is_some() {
-                    panel(ui, |ui| self.options(ui, lighting));
-                }
                 panel(ui, |ui| self.music(ui, link));
+                if lighting.effect().is_some() {
+                    panel(ui, |ui| self.options(ui, lighting, key_colors));
+                }
             });
         });
         ui.add_space(8.0);
@@ -178,29 +188,13 @@ impl App {
         });
     }
 
-    fn options(&mut self, ui: &mut Ui, lighting: &mut Lighting) {
+    fn options(&mut self, ui: &mut Ui, lighting: &mut Lighting, key_colors: &[u8]) {
         let Some(effect) = lighting.effect() else {
             return;
         };
-        if WAITING.contains(&effect.name) && self.busy != Some(Busy::Music) {
-            hint(
-                ui,
-                "This effect stays dark until you press keys on your keyboard.",
-            );
-            ui.add_space(4.0);
-        }
         if let Some(level) = level(ui, "Brightness", lighting.brightness()) {
             let change = Change {
                 brightness: Some(level),
-                ..Change::default()
-            };
-            self.change(lighting, change);
-        }
-        if effect.speed
-            && let Some(level) = level(ui, "Speed", lighting.speed())
-        {
-            let change = Change {
-                speed: Some(level),
                 ..Change::default()
             };
             self.change(lighting, change);
@@ -228,6 +222,15 @@ impl App {
                 self.change(lighting, change);
             }
         }
+        if effect.speed
+            && let Some(level) = level(ui, "Speed", lighting.speed())
+        {
+            let change = Change {
+                speed: Some(level),
+                ..Change::default()
+            };
+            self.change(lighting, change);
+        }
         if !effect.directions.is_empty() {
             ui.horizontal(|ui| {
                 ui.label("Direction");
@@ -247,11 +250,17 @@ impl App {
             });
         }
         if lighting.shows_key_colors() {
-            self.brush(ui);
+            self.brush(ui, key_colors);
+        }
+        if WAITING.contains(&effect.name) && self.busy != Some(Busy::Music) {
+            hint(
+                ui,
+                "This effect stays dark until you press keys on your keyboard.",
+            );
         }
     }
 
-    fn brush(&mut self, ui: &mut Ui) {
+    fn brush(&mut self, ui: &mut Ui, key_colors: &[u8]) {
         ui.add_space(4.0);
         ui.label("Choose a color, then click keys or drag across them.");
         ui.horizontal(|ui| {
@@ -264,7 +273,8 @@ impl App {
         swatches(ui, &mut self.lighting.brush, false);
         if ui.button("Color all keys").clicked() {
             let all = keys::lights().map(|(_, position)| position).collect();
-            self.send(Task::Paint(all, self.lighting.brush));
+            let paint = Task::Paint(all, self.lighting.brush);
+            self.send_with_undo(paint, Task::Unpaint(key_colors.to_vec()));
         }
     }
 
@@ -272,7 +282,12 @@ impl App {
         ui.label("Dance to your computer's sound");
         ui.add_enabled_ui(link == Link::Cable, |ui| {
             ui.horizontal(|ui| {
-                if ui.add(primary("Show music")).clicked() {
+                let playing = self.busy == Some(Busy::Music);
+                let text = if playing { "Stop music" } else { "Show music" };
+                let button = ui.add_enabled(!self.stopping, primary(text));
+                if button.clicked() && playing {
+                    self.stop_music();
+                } else if button.clicked() {
                     let tab = &self.lighting;
                     let color = (!tab.music_rainbow).then_some(tab.music_color);
                     self.send(Task::Music(color));

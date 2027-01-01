@@ -10,9 +10,10 @@ use std::time::{Duration, Instant};
 use ak820::apps::{self, Apps, Link};
 use ak820::keys::{Entry, Key};
 use ak820::lighting::Change;
+use ak820::profiles;
+use ak820::screen::{self, Fit};
 use ak820::session::{self, Preview, Snapshot};
 use ak820::settings::Setting;
-use ak820::{profiles, screen};
 use eframe::egui::Context;
 
 /// How often to look whether the keyboard was plugged in or out.
@@ -29,6 +30,8 @@ pub enum Task {
     Reload,
     Light(Change),
     Paint(Vec<usize>, [u8; 3]),
+    /// Puts back the colors that the keys had.
+    Unpaint(Vec<u8>),
     Music(Option<[u8; 3]>),
     Remap(Key, Option<Entry>),
     Pair(Key, Key, Entry),
@@ -57,6 +60,9 @@ pub enum Purpose {
     Picture,
 }
 
+/// What to send, and the picture's width compared to its height.
+pub type Loaded = (Arc<[u8]>, std::cmp::Ordering);
+
 pub enum Event {
     /// A task ended, and this is what the keyboard holds now.
     Done(Result<String, String>, Result<Box<Snapshot>, String>),
@@ -67,7 +73,8 @@ pub enum Event {
     /// The part of the picture that has been sent, from 0 to 1.
     Progress(f32),
     Chosen(Purpose, PathBuf),
-    Picture(Result<Arc<[u8]>, String>),
+    /// The picture, and how it was asked to fit.
+    Picture(PathBuf, Fit, Result<Loaded, String>),
     /// What macros can open.
     Apps(Apps),
 }
@@ -206,11 +213,12 @@ impl Worker {
         });
     }
 
-    pub fn load_picture(&self, path: PathBuf, max_frames: usize) {
+    pub fn load_picture(&self, path: PathBuf, max_frames: usize, fit: Fit) {
         let report = self.report.clone();
         std::thread::spawn(move || {
-            let data = screen::load(&path, max_frames).map(Arc::from);
-            report.send(Event::Picture(data));
+            let picture = screen::load(&path, max_frames, fit);
+            let loaded = picture.map(|picture| (picture.data.into(), picture.shape));
+            report.send(Event::Picture(path, fit, loaded));
         });
     }
 }
@@ -274,7 +282,13 @@ fn run(task: Task, report: &Reporter, stop_music: &AtomicBool) -> Result<String,
             session::open()?
                 .set_key_colors(&positions, color)
                 .map_err(text)?;
-            ""
+            "Colors changed"
+        }
+        Task::Unpaint(before) => {
+            session::open()?
+                .put_back_key_colors(&before)
+                .map_err(text)?;
+            "Colors put back"
         }
         Task::Music(color) => {
             session::play_music(color, stop_music, |lights| {

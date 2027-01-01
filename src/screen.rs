@@ -1,5 +1,6 @@
 //! Converts pictures and animations to the form the keyboard's screen stores.
 
+use std::cmp::Ordering;
 use std::fs::File;
 use std::io::BufReader;
 use std::path::Path;
@@ -15,14 +16,35 @@ const FRAME_BYTES: usize = (SIZE * SIZE * 2) as usize;
 /// The longest time the screen can show one frame, in milliseconds.
 const MAX_MS: u32 = 510;
 
+/// How a picture that is not square goes on the square screen.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Fit {
+    /// All of it, with black around it.
+    Whole,
+    /// Without black. Shows the part from the left or top at 0 to the right or bottom at 1.
+    Fill(f32),
+}
+
+pub struct Picture {
+    /// What the keyboard stores.
+    pub data: Vec<u8>,
+    /// Its width compared to its height.
+    pub shape: Ordering,
+}
+
 /// Loads a picture or GIF. Evenly leaves out frames if there are more than `max_frames`.
-pub fn load(path: &Path, max_frames: usize) -> Result<Vec<u8>, String> {
+pub fn load(path: &Path, max_frames: usize, fit: Fit) -> Result<Picture, String> {
     let cannot_read = |e: &dyn std::fmt::Display| format!("cannot read {}: {e}", path.display());
     let file = File::open(path).map_err(|e| cannot_read(&e))?;
     let reader = ImageReader::new(BufReader::new(file))
         .with_guessed_format()
         .map_err(|e| cannot_read(&e))?;
     let mut frames = Vec::new();
+    let mut shape = Ordering::Equal;
+    let mut pixels = |image: RgbaImage| {
+        shape = image.width().cmp(&image.height());
+        pixels(image, fit)
+    };
     if reader.format() == Some(ImageFormat::Gif) {
         let decoder = GifDecoder::new(reader.into_inner()).map_err(|e| cannot_read(&e))?;
         for frame in decoder.into_frames() {
@@ -41,11 +63,23 @@ pub fn load(path: &Path, max_frames: usize) -> Result<Vec<u8>, String> {
     if frames.is_empty() {
         return Err(cannot_read(&"it has no pictures"));
     }
-    Ok(encode(&frames, max_frames))
+    Ok(Picture {
+        data: encode(&frames, max_frames),
+        shape,
+    })
 }
 
-/// Fits the picture on a black square and converts it to little-endian RGB565.
-fn pixels(image: RgbaImage) -> Vec<u8> {
+/// Puts the picture on a black square and converts it to little-endian RGB565.
+fn pixels(mut image: RgbaImage, fit: Fit) -> Vec<u8> {
+    if let Fit::Fill(part) = fit {
+        let (width, height) = image.dimensions();
+        let side = width.min(height);
+        let start = |length: u32| ((length - side) as f32 * part.clamp(0.0, 1.0)) as u32;
+        if width != height {
+            let (left, top) = (start(width), start(height));
+            image = imageops::crop_imm(&image, left, top, side, side).to_image();
+        }
+    }
     let (width, height) = image.dimensions();
     let longest = width.max(height);
     let fit = |side: u32| (side * SIZE).div_ceil(longest).clamp(1, SIZE);
@@ -146,7 +180,7 @@ mod tests {
             ([0, 0, 255, 255], 0x001F),
             ([255, 255, 255, 0], 0),
         ] {
-            let data = pixels(RgbaImage::from_pixel(128, 128, Rgba(pixel)));
+            let data = pixels(RgbaImage::from_pixel(128, 128, Rgba(pixel)), Fit::Whole);
             assert_eq!(data.len(), 32768);
             assert_eq!(at(&data, 127, 127), expected);
         }
@@ -155,14 +189,28 @@ mod tests {
     #[test]
     fn fits_any_shape_with_black_around_it() {
         let white = Rgba([255; 4]);
-        let wide = pixels(RgbaImage::from_pixel(400, 200, white));
+        let wide = pixels(RgbaImage::from_pixel(400, 200, white), Fit::Whole);
         assert_eq!(at(&wide, 0, 31), 0);
         assert_eq!(at(&wide, 0, 32), 0xFFFF);
         assert_eq!(at(&wide, 127, 95), 0xFFFF);
         assert_eq!(at(&wide, 0, 96), 0);
-        let thin = pixels(RgbaImage::from_pixel(1, 3000, white));
+        let thin = pixels(RgbaImage::from_pixel(1, 3000, white), Fit::Whole);
         assert_eq!(at(&thin, 63, 64), 0xFFFF);
         assert_eq!(at(&thin, 62, 64), 0);
+    }
+
+    #[test]
+    fn fills_the_screen_with_the_chosen_part() {
+        // Red, green and blue from left to right.
+        let wide = RgbaImage::from_fn(384, 128, |x, _| {
+            let mut pixel = [0, 0, 0, 255];
+            pixel[x as usize / 128] = 255;
+            Rgba(pixel)
+        });
+        for (part, color) in [(0.0, 0xF800), (0.5, 0x07E0), (1.0, 0x001F)] {
+            let data = pixels(wide.clone(), Fit::Fill(part));
+            assert_eq!([at(&data, 0, 0), at(&data, 127, 127)], [color; 2]);
+        }
     }
 
     #[test]
@@ -207,9 +255,9 @@ mod tests {
         let mut encoder = PngEncoder::new(File::create(&path).unwrap());
         encoder.set_exif_metadata(note.to_vec()).unwrap();
         photo.write_with_encoder(encoder).unwrap();
-        let data = load(&path, 132);
+        let data = load(&path, 132, Fit::Whole);
         std::fs::remove_file(&path).unwrap();
-        let data = &data.unwrap()[HEADER_LEN..];
+        let data = &data.unwrap().data[HEADER_LEN..];
         let corners = [at(data, 0, 0), at(data, 127, 0), at(data, 0, 127)];
         assert_eq!(corners, [0xF800, 0xF800, 0x001F]);
     }
@@ -226,14 +274,15 @@ mod tests {
             .unwrap();
         picture.save(&png).unwrap();
         std::fs::write(&text, "not a picture").unwrap();
-        let loaded = [&gif, &png, &text, &dir.join("missing")].map(|path| load(path, 132));
+        let loaded =
+            [&gif, &png, &text, &dir.join("missing")].map(|path| load(path, 132, Fit::Whole));
         std::fs::remove_dir_all(&dir).unwrap();
 
         let [gif, png, text, missing] = loaded;
-        let gif = gif.unwrap();
+        let gif = gif.unwrap().data;
         assert_eq!(gif[..3], [2, 35, 0]);
         assert_eq!(at(&gif[HEADER_LEN..], 5, 5), 0xF800);
-        assert_eq!(png.unwrap()[..3], [1, 0, 0xFF]);
+        assert_eq!(png.unwrap().data[..3], [1, 0, 0xFF]);
         assert!(text.is_err() && missing.is_err());
     }
 }

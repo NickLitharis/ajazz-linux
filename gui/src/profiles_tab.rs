@@ -1,11 +1,14 @@
 //! Named setups to switch between.
 
+use ak820::keyboard::Backup;
+use ak820::keys::{self, Layer};
 use ak820::profiles::{self, Profile};
 use ak820::session::Snapshot;
 use eframe::egui::{Align, Id, Key, Layout, Modal, TextEdit, Ui};
 
 use crate::app::App;
-use crate::text::sentence;
+use crate::keys_tab::is_changed;
+use crate::text::{pretty, sentence};
 use crate::theme::{hint, panel, primary};
 use crate::worker::Task;
 
@@ -67,6 +70,19 @@ impl App {
             let in_use = current.is_some_and(|current| current.name == profile.name);
             panel(ui, |ui| {
                 ui.horizontal(|ui| self.profile_row(ui, snapshot, profile, in_use));
+                if let Ok(saved) = &profile.saved {
+                    hint(ui, summary(saved, &snapshot.default_fn_keys));
+                }
+            });
+        }
+        if snapshot.profiles.is_empty() {
+            panel(ui, |ui| {
+                ui.heading("You have no profiles yet");
+                ui.label(
+                    "Say you want red lights and two macros for games, and quiet white lights \
+                     for work. Set the keyboard up for games and save it below as Games. Then \
+                     change it for work and save that as Work. From then on, one click switches.",
+                );
             });
         }
         panel(ui, |ui| {
@@ -208,4 +224,24 @@ impl App {
             self.profiles.asking = Some(question);
         }
     }
+}
+
+/// What a profile holds, such as `Breathing, 3 changed keys, 1 macro`.
+fn summary(saved: &Backup, default_fn_keys: &[u8]) -> String {
+    let effect = match saved.lighting.effect().map(|effect| effect.name) {
+        None => "Lights off".into(),
+        Some("custom") => "Own colors".into(),
+        Some(name) => pretty(&name.replace('-', " ")),
+    };
+    let count = |count: usize, thing: &str| match count {
+        1 => format!("1 {thing}"),
+        count => format!("{count} {thing}s"),
+    };
+    let keys = [Layer::Base, Layer::Fn]
+        .into_iter()
+        .flat_map(keys::on_layer);
+    let changed = keys.filter(|key| is_changed(saved, default_fn_keys, *key));
+    let (changed, macros) = (changed.count(), saved.macros.len());
+    let (changed, macros) = (count(changed, "changed key"), count(macros, "macro"));
+    format!("{effect}, {changed}, {macros}")
 }

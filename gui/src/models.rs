@@ -145,7 +145,10 @@ impl App {
                 if response.clicked() && !chosen {
                     self.model = model;
                     if let Some(file) = &self.model_file {
-                        self.message = remember(model, file).err().map(Err);
+                        match remember(model, file) {
+                            Ok(()) => self.message = None,
+                            Err(problem) => self.say(Err(problem)),
+                        }
                     }
                 }
             }

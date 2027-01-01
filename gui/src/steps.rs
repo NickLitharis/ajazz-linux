@@ -3,6 +3,8 @@
 use ak820::apps::{Apps, Link, Signal};
 use ak820::{keys, macros};
 
+use crate::text::pretty;
+
 /// Modifiers that the editor offers, in the order of `Step::Press::modifiers`.
 pub const MODIFIERS: [(&str, &str); 4] = [
     ("left-ctrl", "Ctrl"),
@@ -71,6 +73,42 @@ pub fn store(steps: &[Step]) -> Result<Vec<u8>, String> {
     let texts: Vec<_> = steps.iter().map(Step::to_text).collect::<Result<_, _>>()?;
     let texts: Vec<_> = texts.iter().map(String::as_str).collect();
     macros::parse(&texts)
+}
+
+/// Says what a macro does in a few words, such as `opens Firefox`.
+fn summary(steps: &[Step], apps: &Apps) -> Option<String> {
+    let mut told = steps.iter().filter_map(|step| match step {
+        Step::Text(text) if text.is_empty() => None,
+        Step::Text(text) => {
+            let start: String = text.chars().take(16).collect();
+            let rest = if start == *text { "" } else { "…" };
+            Some(format!("types “{start}{rest}”"))
+        }
+        Step::Press { .. } => {
+            let text = step.to_text().ok()?;
+            let names: Vec<_> = text.split('+').map(pretty).collect();
+            Some(format!("presses {}", names.join(" + ")))
+        }
+        Step::Down(key) => Some(format!("holds {}", pretty(key))),
+        Step::Open { app, .. } if !app.is_empty() => Some(format!("opens {}", apps.name(app))),
+        Step::Wait(_) | Step::Up(_) | Step::Open { .. } => None,
+    });
+    let first = told.next()?;
+    Some(match told.next() {
+        Some(_) => format!("{first} and more"),
+        None => first,
+    })
+}
+
+/// What to call a macro: its name, or else its number and what it does.
+pub fn title(slot: usize, name: &str, steps: &[Step], apps: &Apps) -> String {
+    if !name.trim().is_empty() {
+        return name.trim().to_owned();
+    }
+    match summary(steps, apps) {
+        Some(summary) => format!("Macro {}: {summary}", slot + 1),
+        None => format!("Macro {}", slot + 1),
+    }
 }
 
 /// What the desktop has to know for the macro to work.

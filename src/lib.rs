@@ -7,6 +7,7 @@ pub mod keys;
 pub mod lighting;
 pub mod macros;
 mod music;
+pub mod names;
 pub mod profiles;
 pub mod protocol;
 pub mod screen;

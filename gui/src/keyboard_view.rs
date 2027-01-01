@@ -1,9 +1,11 @@
 //! Draws the keyboard as it stands on the desk, with keys that can be clicked.
 
+use std::sync::Arc;
+
 use eframe::egui::text::LayoutJob;
 use eframe::egui::{
-    Align, Align2, Color32, CursorIcon, FontId, Id, Painter, Pos2, Rect, Role, Sense, Shadow,
-    Shape, Stroke, StrokeKind, Ui, Vec2, WidgetInfo, pos2, vec2,
+    Align, Align2, Color32, CursorIcon, FontId, Galley, Id, Painter, Pos2, Rect, Role, Sense,
+    Shadow, Shape, Stroke, StrokeKind, Ui, Vec2, WidgetInfo, pos2, vec2,
 };
 
 use crate::models::Model;
@@ -182,7 +184,7 @@ pub fn miniature(painter: &Painter, model: &Model, rect: Rect) {
         painter.rect_filled(key, 2.0, model.gap);
         painter.rect_filled(key.shrink(0.7), 2.0, model.cap(name, label)[0]);
     }
-    draw_knob(painter, model, place(KNOB, 1.0));
+    draw_knob(painter, model, 0.0, place(KNOB, 1.0));
     painter.rect_filled(place(SCREEN, 1.0).shrink(0.7), 2.0, SCREEN_OFF);
 }
 
@@ -193,6 +195,8 @@ pub struct Look {
     pub light: Option<Color32>,
     /// A second, smaller line.
     pub note: String,
+    /// The same in full, for when the pointer rests on the key.
+    pub about: String,
     pub selected: bool,
     pub enabled: bool,
 }
@@ -203,6 +207,7 @@ impl Default for Look {
             fill: None,
             light: None,
             note: String::new(),
+            about: String::new(),
             selected: false,
             enabled: true,
         }
@@ -218,17 +223,19 @@ pub struct Touched {
     pub screen: bool,
 }
 
-/// Splits a light into its color at full strength, and its strength from 0 to 1.
+/// Splits a light into its color at full strength, and its strength from 0 to 1. Eyes see a
+/// light of half the strength as far brighter than half.
 fn split(light: Color32) -> (Color32, f32) {
     let [red, green, blue, _] = light.to_array();
     let most = red.max(green).max(blue).max(1);
     let full = |part: u8| (u16::from(part) * 255 / u16::from(most)) as u8;
     let color = Color32::from_rgb(full(red), full(green), full(blue));
-    (color, f32::from(most) / 255.0)
+    (color, (f32::from(most) / 255.0).sqrt())
 }
 
 /// Draws every key as `look` says for its name and its middle, from 0 at the left to 1.
-pub fn show(ui: &mut Ui, model: &Model, look: impl Fn(&str, f32) -> Look) -> Touched {
+/// In a `dark` room even white light stands out from a white keyboard.
+pub fn show(ui: &mut Ui, model: &Model, dark: bool, look: impl Fn(&str, f32) -> Look) -> Touched {
     let border = 2.0 * EDGE;
     // Leaves the lower half of the window to the controls.
     let high = ui.ctx().content_rect().height() * 0.47;
@@ -248,7 +255,7 @@ pub fn show(ui: &mut Ui, model: &Model, look: impl Fn(&str, f32) -> Look) -> Tou
     painter.rect_filled(lower, 16.0, model.case.lerp_to_gamma(theme::INK, 0.45));
     painter.rect_filled(case, 16.0, model.case);
     // Sets a dark case off from the dark window.
-    let rim = Stroke::new(1.0, model.case.lerp_to_gamma(WHITE, 0.2));
+    let rim = Stroke::new(1.0, case_color.lerp_to_gamma(WHITE, 0.2));
     painter.rect_stroke(case, 16.0, rim, StrokeKind::Inside);
 
     let keys: Vec<_> = places()
@@ -265,18 +272,17 @@ pub fn show(ui: &mut Ui, model: &Model, look: impl Fn(&str, f32) -> Look) -> Tou
                 offset: [0, 0],
                 blur: 14,
                 spread: 3,
-                color: color.gamma_multiply(0.7 * strength),
+                color: color.gamma_multiply(0.8 * strength),
             };
             inside.add(glow.as_shape(*rect, 8.0));
         }
     }
+    let gap = model.gap.lerp_to_gamma(theme::INK, shade * 1.9);
     for (.., rect, look) in &keys {
         let gap = look
             .light
             .map(split)
-            .map_or(model.gap, |(color, strength)| {
-                model.gap.lerp_to_gamma(color, strength)
-            });
+            .map_or(gap, |(color, strength)| gap.lerp_to_gamma(color, strength));
         painter.rect_filled(rect.expand(0.5), 5.0, gap);
     }
 
@@ -300,16 +306,16 @@ pub fn show(ui: &mut Ui, model: &Model, look: impl Fn(&str, f32) -> Look) -> Tou
             touched.pressed = Some(name);
         }
         let hovered = response.hovered() && look.enabled;
-        draw_key(&painter, model, (name, label), rect, &look, hovered);
+        draw_key(&painter, model, shade, (name, label), rect, &look, hovered);
         if look.selected || response.has_focus() {
             let stroke = Stroke::new(3.0, model.ring);
             painter.rect_stroke(rect, 6.0, stroke, StrokeKind::Middle);
         }
-        if !look.note.is_empty() {
-            response.on_hover_text(look.note);
+        if !look.about.is_empty() {
+            response.on_hover_text(look.about);
         }
     }
-    draw_knob(&painter, model, place(KNOB, 1.0));
+    draw_knob(&painter, model, shade, place(KNOB, 1.0));
     touched.screen = little_screen(ui, place(SCREEN, 1.0));
     touched
 }
@@ -317,6 +323,7 @@ pub fn show(ui: &mut Ui, model: &Model, look: impl Fn(&str, f32) -> Look) -> Tou
 fn draw_key(
     painter: &Painter,
     model: &Model,
+    shade: f32,
     (name, label): (&str, &str),
     rect: Rect,
     look: &Look,
@@ -325,6 +332,11 @@ fn draw_key(
     let [mut tone, mut ink] = look
         .fill
         .map_or_else(|| model.cap(name, label), |fill| [fill, WHITE]);
+    // Dark legends stay darker than their key.
+    if ink.intensity() < tone.intensity() {
+        ink = ink.lerp_to_gamma(theme::INK, shade);
+    }
+    tone = tone.lerp_to_gamma(theme::INK, shade);
     if let Some((color, strength)) = look.light.map(split) {
         tone = tone.lerp_to_gamma(color, 0.4 * strength);
     }
@@ -363,18 +375,40 @@ fn draw_key(
         return;
     }
     legend(pos2(face.center().x, face.min.y + face.height() * 0.24));
-    let font = FontId::proportional((unit * 0.18).min(10.0));
-    let mut job = LayoutJob::simple(look.note.clone(), font, ink, face.width());
-    job.wrap.max_rows = 2;
-    job.halign = Align::Center;
-    let galley = painter.layout_job(job);
-    let top = face.min.y + face.height() * 0.68 - galley.size().y / 2.0;
+    let galley = note(&painter, &look.note, ink, face.width() - 2.0, unit);
+    let top = face.min.y + face.height() * 0.7 - galley.size().y / 2.0;
     painter.galley(pos2(face.center().x, top), galley, ink);
 }
 
-fn draw_knob(painter: &Painter, model: &Model, rect: Rect) {
+/// Lays out a note in the largest letters that fit: on one line, or else on two with whole words.
+fn note(painter: &Painter, text: &str, ink: Color32, width: f32, unit: f32) -> Arc<Galley> {
+    let fits = |text: &str, size: f32| {
+        let font = FontId::proportional(size);
+        let galley = painter.layout_no_wrap(text.to_owned(), font, ink);
+        galley.size().x <= width
+    };
+    let scale = unit.min(56.0);
+    let one_line = [0.215, 0.2, 0.185, 0.17].map(|part| scale * part);
+    let two_lines = [0.18, 0.17, 0.16].map(|part| scale * part);
+    let size = one_line
+        .into_iter()
+        .find(|size| fits(text, *size))
+        .or_else(|| {
+            let mut sizes = two_lines.into_iter();
+            sizes.find(|size| text.split(' ').all(|word| fits(word, *size)))
+        })
+        .unwrap_or(two_lines[2]);
+    let mut job = LayoutJob::simple(text.to_owned(), FontId::proportional(size), ink, width);
+    job.wrap.max_rows = 2;
+    job.halign = Align::Center;
+    painter.layout_job(job)
+}
+
+fn draw_knob(painter: &Painter, model: &Model, dark: f32, rect: Rect) {
     let (middle, radius) = (rect.center(), rect.width() * 0.48);
-    let [top, line] = model.knob;
+    let [top, line] = model
+        .knob
+        .map(|color| color.lerp_to_gamma(theme::INK, dark));
     let shade = model.case.lerp_to_gamma(SHADE, 0.35);
     painter.circle_filled(middle + vec2(0.0, 2.0), radius, shade);
     painter.circle_filled(middle, radius, top);

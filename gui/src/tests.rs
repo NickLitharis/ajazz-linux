@@ -38,7 +38,7 @@ impl Window {
                 crate::theme::apply(&cc.egui_ctx);
                 let (worker, tasks, events) = Worker::for_test(cc.egui_ctx.clone());
                 ends = Some((tasks, events));
-                App::new(worker, file)
+                App::new(worker, file, None)
             });
         let (tasks, events) = ends.unwrap();
         let mut window = Self {
@@ -70,6 +70,16 @@ impl Window {
 
     fn click(&mut self, label: &str) {
         self.harness.get_by_label(label).click();
+        self.harness.run();
+    }
+
+    /// Opens a macro whose title starts like this.
+    fn open_macro(&mut self, title: &str) {
+        let node = self.harness.get_by(|node| {
+            let label = node.label().unwrap_or_default();
+            node.role() == Role::Button && label.starts_with(title)
+        });
+        node.click();
         self.harness.run();
     }
 }
@@ -194,7 +204,7 @@ fn a_searched_action_can_be_chosen() {
     window.click("Keys");
     window.click("Together with Fn");
     window.click("Home");
-    window.harness.get_by_value("Nothing").click();
+    window.harness.get_by_value("Factory action").click();
     window.harness.run();
     let search = window.harness.get_by_role(eframe::egui::Role::TextInput);
     search.type_text("volume u");
@@ -214,7 +224,7 @@ fn a_macro_in_use_cannot_be_deleted() {
     used.stored.keys[usize::from(key.position) * 4..][..4].copy_from_slice(&[a, b, c, d]);
     let mut window = Window::open(used);
     window.click("Macros");
-    window.click("Macro 1");
+    window.open_macro("Macro 1");
     window.harness.get_by_label("Runs when you press: Home");
     window.click("Delete macro");
     assert_eq!(window.tasks(), []);
@@ -227,7 +237,7 @@ fn a_macro_in_use_cannot_be_deleted() {
 fn adds_a_step_to_a_macro() {
     let mut window = Window::open(snapshot("breathing"));
     window.click("Macros");
-    window.click("Macro 1");
+    window.open_macro("Macro 1");
     window.click("Save macro");
     assert_eq!(window.tasks(), [], "nothing has changed yet");
     window.click("Press a key");
@@ -237,15 +247,135 @@ fn adds_a_step_to_a_macro() {
 }
 
 #[test]
-fn only_stopping_works_while_music_plays() {
+fn a_change_stops_the_music() {
     let mut window = Window::open(snapshot("breathing"));
     window.click("Show music");
     assert_eq!(window.tasks(), [Task::Music(None)]);
-    window.click("Off");
-    assert_eq!(window.tasks(), []);
     window.harness.get_by_label("Stop music");
-    window.done(Err("the sound recording stopped"), snapshot("breathing"));
+    window.click("Off");
+    let change = Change {
+        effect: Some("off".into()),
+        ..Change::default()
+    };
+    assert_eq!(window.tasks(), light(change));
+    // Starting again has to wait until the first one has ended.
+    window.click("Show music");
+    assert_eq!(window.tasks(), []);
+    window.done(Ok(""), snapshot("breathing"));
+    window.done(Ok(""), snapshot("off"));
+    window.click("Show music");
+    assert_eq!(window.tasks(), [Task::Music(None)]);
+    window.click("Keys");
+    window.click("Stop music");
+    window.done(Err("the sound recording stopped"), snapshot("off"));
     window.harness.get_by_label("The sound recording stopped");
+}
+
+#[test]
+fn a_built_in_action_stays_until_another_is_chosen() {
+    let fn_home = Key::parse("fn+home").unwrap();
+    let mut built_in = snapshot("breathing");
+    for (name, entry) in [
+        ("bluetooth-1", [0; 4]),
+        ("unknown", [0xFE, 0xFF, 0xD9, 0xFF]),
+    ] {
+        let entry = match name {
+            "unknown" => entry,
+            name => keys::parse_action(name).unwrap(),
+        };
+        let at = usize::from(fn_home.position) * 4;
+        built_in.stored.fn_keys[at..][..4].copy_from_slice(&entry);
+        let mut window = Window::open(built_in.clone());
+        window.click("Keys");
+        window.click("Together with Fn");
+        window.click("Home");
+        window.click("Save key");
+        assert_eq!(window.tasks(), [], "{name}");
+        window.click("Macro");
+        window.click("Save key");
+        let new = keys::parse_action("macro:1").unwrap();
+        assert_eq!(window.tasks(), [Task::Remap(fn_home, Some(new))]);
+        window.done(Ok("Key changed"), snapshot("breathing"));
+        window.click("Undo");
+        assert_eq!(window.tasks(), [Task::Remap(fn_home, Some(entry))]);
+    }
+}
+
+#[test]
+fn another_key_does_not_lose_the_first() {
+    let mut window = Window::open(snapshot("breathing"));
+    window.click("Keys");
+    window.click("T");
+    window.click("Macro");
+    window.click("Home");
+    window.click("Save key");
+    assert_eq!(window.tasks(), []);
+    window.click("T");
+    window.click("Save key");
+    let key = Key::parse("t").unwrap();
+    let entry = keys::parse_action("macro:1").unwrap();
+    assert_eq!(window.tasks(), [Task::Remap(key, Some(entry))]);
+    window.click("Undo changes");
+    window.click("Save key");
+    assert_eq!(window.tasks(), []);
+}
+
+#[test]
+fn painting_and_deleting_can_be_undone() {
+    let mut window = Window::open(snapshot("custom"));
+    let before = snapshot("custom").stored.key_colors;
+    window.click("Q");
+    assert_eq!(window.tasks().len(), 1);
+    window.done(Ok("Colors changed"), snapshot("custom"));
+    window.click("Undo");
+    assert_eq!(window.tasks(), [Task::Unpaint(before)]);
+    window.done(Ok("Colors put back"), snapshot("custom"));
+    assert!(window.harness.query_by_label("Undo").is_none());
+
+    window.click("Macros");
+    window.click("Delete macro");
+    window.tasks();
+    let mut without = snapshot("custom");
+    let (_, hi) = without.stored.macros.remove(0);
+    window.done(Ok("Macro deleted"), without);
+    window.click("Undo");
+    assert_eq!(window.tasks(), [Task::SetMacro(0, Some(hi), vec![])]);
+}
+
+#[test]
+fn messages_go_away() {
+    let mut window = Window::open(snapshot("custom"));
+    window.done_reload(snapshot("custom"));
+    window.click("Reload");
+    window.done(Ok("Profile saved"), snapshot("custom"));
+    window.harness.get_by_label("Profile saved");
+    window.click("Keys");
+    assert!(window.harness.query_by_label("Profile saved").is_none());
+}
+
+#[test]
+fn a_macro_gets_a_name() {
+    let mut window = Window::open(snapshot("breathing"));
+    window.click("Macros");
+    window.harness.get_by_label("Macro 1: types “Hi”");
+    let first = |window: &Window, type_name: bool| {
+        let field = window.harness.get_all_by_role(Role::TextInput).next();
+        match type_name {
+            true => field.unwrap().type_text("Greeting"),
+            false => field.unwrap().click(),
+        }
+    };
+    first(&window, false);
+    window.harness.run();
+    first(&window, true);
+    window.harness.run();
+    window.click("Save macro");
+    assert_eq!(window.tasks(), [], "the keyboard does not keep names");
+    window.harness.get_by_label("Name saved");
+    window.click("Keys");
+    window.click("T");
+    window.click("Macro");
+    window.harness.get_by_label("Greeting");
 }
 
 #[test]
@@ -268,7 +398,7 @@ fn a_macro_can_open_an_app() {
     let apps = Apps::with_installed(installed.into());
     window.events.send(Event::Apps(apps)).unwrap();
     window.click("Macros");
-    window.click("Macro 1");
+    window.open_macro("Macro 1");
     window.click("Open an app");
     // Cannot be saved before an app is chosen.
     window.harness.get_by_label("Choose an app");
@@ -297,13 +427,13 @@ fn a_macro_can_open_an_app() {
 fn opening_another_macro_keeps_unsaved_work() {
     let mut window = Window::open(snapshot("breathing"));
     window.click("Macros");
-    window.click("Macro 1");
+    window.open_macro("Macro 1");
     window.click("Press a key");
     window.click("New macro");
     window.click("Press a key");
     window.click("New macro");
     window.harness.get_by_label("Macro 3 (not saved)");
-    window.click("Macro 2 (not saved)");
+    window.open_macro("Macro 2");
     window.click("Save macro");
     let enter = macros::parse(&["enter"]).unwrap();
     assert_eq!(
@@ -314,15 +444,15 @@ fn opening_another_macro_keeps_unsaved_work() {
     saved.stored.macros.push((1, enter));
     window.done(Ok("Macro saved"), saved);
 
-    window.click("Macro 1 (not saved)");
+    window.open_macro("Macro 1");
     window.click("Undo changes");
     assert!(
         window
             .harness
-            .query_by_label("Macro 1 (not saved)")
+            .query_by_label("Macro 1: types “Hi” and more (not saved)")
             .is_none()
     );
-    window.click("Macro 3 (not saved)");
+    window.open_macro("Macro 3");
     window.click("Discard");
     assert!(
         window
@@ -353,7 +483,7 @@ fn closing_asks_about_unsaved_macros() {
 
     let mut window = Window::open(snapshot("breathing"));
     window.click("Macros");
-    window.click("Macro 1");
+    window.open_macro("Macro 1");
     window.click("New macro");
     assert!(close(&mut window), "nothing was written yet");
 
@@ -361,7 +491,9 @@ fn closing_asks_about_unsaved_macros() {
     window.click("Settings");
     assert!(!close(&mut window));
     window.click("Keep editing");
-    window.harness.get_by_label("Macro 2 (not saved)");
+    window
+        .harness
+        .get_by_label("Macro 2: presses Enter (not saved)");
 
     window.click("Save macro");
     window.click("Settings");

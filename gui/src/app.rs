@@ -1,6 +1,7 @@
 //! The window: the menu at the side, messages, and the state the pages share.
 
 use std::path::PathBuf;
+use std::time::Duration;
 
 use ak820::hidraw::Link;
 use ak820::lighting::Change;
@@ -23,6 +24,7 @@ use crate::text::sentence;
 use crate::theme::{self, hint, primary};
 use crate::worker::{Event, Purpose, Task, Worker};
 use ak820::apps::Apps;
+use ak820::names::Names;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tab {
@@ -43,13 +45,16 @@ const TABS: [(Tab, &str); 6] = [
     (Tab::Settings, "Settings"),
 ];
 
-/// A task during which nothing else can be changed.
+/// A task that takes long.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Busy {
     Music,
     /// The part that has been sent.
     Picture(f32),
 }
+
+/// Music lights that stay dark this long mean that nothing is playing, in seconds.
+const QUIET: f64 = 2.0;
 
 pub struct App {
     pub worker: Worker,
@@ -62,8 +67,18 @@ pub struct App {
     /// Tasks that have not ended.
     pending: usize,
     pub busy: Option<Busy>,
+    /// The music was told to stop, but has not yet.
+    pub stopping: bool,
+    /// When music was last heard, in the window's time.
+    heard: Option<f64>,
     pub message: Option<Result<String, String>>,
+    /// When the message appeared, in the window's time.
+    said: Option<f64>,
+    /// What takes back the last change, if it can be.
+    undo: Option<Task>,
     pub tab: Tab,
+    /// The page that was drawn last.
+    shown: Tab,
     /// Lighting changes that wait for the mouse button to be released.
     pub unsent: Change,
     /// A backup that waits for a yes.
@@ -73,6 +88,7 @@ pub struct App {
     pub lighting: LightingTab,
     pub keys: KeysTab,
     pub macros: MacrosTab,
+    pub names: Names,
     /// What macros can open.
     pub apps: Apps,
     pub screen: ScreenTab,
@@ -80,7 +96,7 @@ pub struct App {
 }
 
 impl App {
-    pub fn new(worker: Worker, model_file: Option<PathBuf>) -> Self {
+    pub fn new(worker: Worker, model_file: Option<PathBuf>, names_file: Option<PathBuf>) -> Self {
         let mut app = Self {
             worker,
             model: model_file
@@ -90,14 +106,20 @@ impl App {
             snapshot: Err(String::new()),
             pending: 0,
             busy: None,
+            stopping: false,
+            heard: None,
             message: None,
+            said: None,
+            undo: None,
             tab: Tab::Lighting,
+            shown: Tab::Lighting,
             unsent: Change::default(),
             restoring: None,
             closing: false,
             lighting: LightingTab::default(),
             keys: KeysTab::default(),
             macros: MacrosTab::default(),
+            names: Names::open(names_file),
             apps: Apps::default(),
             screen: ScreenTab::default(),
             profiles: ProfilesTab::default(),
@@ -106,28 +128,56 @@ impl App {
         app
     }
 
+    /// Starts a task. Music ends first, because nothing else can use the keyboard meanwhile.
     pub fn send(&mut self, task: Task) {
+        self.stop_music();
         match task {
-            Task::Music(_) => self.busy = Some(Busy::Music),
+            Task::Music(_) => {
+                self.busy = Some(Busy::Music);
+                self.heard = None;
+                self.lighting.live = None;
+            }
             Task::SendPicture(_) => self.busy = Some(Busy::Picture(0.0)),
             _ => {}
         }
         self.message = None;
+        self.undo = None;
         self.pending += 1;
         self.worker.send(task);
+    }
+
+    /// Starts a task that `undo` takes back.
+    pub fn send_with_undo(&mut self, task: Task, undo: Task) {
+        self.send(task);
+        self.undo = Some(undo);
+    }
+
+    pub fn stop_music(&mut self) {
+        if self.busy == Some(Busy::Music) {
+            self.worker.stop_music();
+            self.busy = None;
+            self.stopping = true;
+        }
     }
 
     fn handle(&mut self, event: Event) {
         match event {
             Event::Done(outcome, snapshot) => {
                 self.pending -= 1;
-                // Nothing can be sent after a busy task, so it is always the last one.
+                // A task sent after music stops it, so the busy one is always the last one.
                 if self.pending == 0 {
                     self.busy = None;
+                    self.stopping = false;
+                }
+                if outcome.is_err() {
+                    self.undo = None;
                 }
                 match outcome {
                     Ok(text) if text.is_empty() => {}
-                    outcome => self.message = Some(outcome),
+                    outcome => {
+                        self.message = Some(outcome);
+                        self.said = None;
+                    }
                 }
                 // While more changes are on their way, the window is ahead of the keyboard.
                 if self.pending == 0 {
@@ -150,16 +200,15 @@ impl App {
             Event::Chosen(Purpose::SaveBackup, path) => self.send(Task::Backup(path)),
             Event::Chosen(Purpose::Restore, path) => self.restoring = Some(path),
             Event::Chosen(Purpose::Picture, path) => self.load_picture(path),
-            Event::Picture(result) => self.screen.set(result),
+            Event::Picture(path, fit, result) => self.screen.set(&path, fit, result),
             Event::Apps(apps) => self.apps = apps,
         }
     }
 
     pub fn load_picture(&mut self, path: PathBuf) {
         if let Ok(snapshot) = &self.snapshot {
-            self.screen.start(&path);
-            let max = snapshot.info.screen_max_frames.into();
-            self.worker.load_picture(path, max);
+            let max = snapshot.info.screen_max_frames;
+            self.screen.start(path, &self.worker, max);
         }
     }
 
@@ -193,7 +242,8 @@ impl App {
             if let Ok(snapshot) = snapshot
                 && self.tab != Tab::Profiles
             {
-                ui.add_enabled_ui(self.busy.is_none(), |ui| self.profile(ui, snapshot));
+                let free = !matches!(self.busy, Some(Busy::Picture(_)));
+                ui.add_enabled_ui(free, |ui| self.profile(ui, snapshot));
             }
         });
     }
@@ -269,15 +319,55 @@ impl App {
         );
     }
 
+    /// Takes away messages that are no longer news.
+    fn forget_message(&mut self, ui: &Ui) {
+        if self.tab != self.shown {
+            self.shown = self.tab;
+            if self.undo.is_none() {
+                self.message = None;
+            }
+        }
+        if let Some(Ok(_)) = self.message {
+            let now = ui.input(|input| input.time);
+            let age = now - *self.said.get_or_insert(now);
+            let left = if self.undo.is_some() { 30.0 } else { 6.0 } - age;
+            if left <= 0.0 {
+                self.message = None;
+                self.undo = None;
+            } else {
+                let left = Duration::from_secs_f64(left);
+                ui.ctx().request_repaint_after(left);
+            }
+        }
+    }
+
+    /// Shows a message that no task brought.
+    pub fn say(&mut self, message: Result<String, String>) {
+        self.message = Some(message);
+        self.said = None;
+    }
+
     fn bottom_bar(&mut self, ui: &mut Ui) {
+        self.forget_message(ui);
         // Keeps the rest of the window still when a button appears here.
         ui.set_min_height(ui.spacing().interact_size.y);
         match self.busy {
             Some(Busy::Music) => {
                 ui.horizontal(|ui| {
-                    ui.label("Showing music on the keys.");
-                    if ui.button("Stop music").clicked() {
-                        self.worker.stop_music();
+                    let now = ui.input(|input| input.time);
+                    let lights = self.lighting.live.iter().flatten();
+                    if self.heard.is_none() || lights.flatten().any(|part| *part > 0) {
+                        self.heard = Some(now);
+                    }
+                    let quiet = self.heard.is_some_and(|heard| now - heard > QUIET);
+                    ui.label(match quiet {
+                        true => "No sound is playing on this computer. Play some music.",
+                        false => "Showing music on the keys. Any change you make stops it.",
+                    });
+                    ui.ctx().request_repaint_after(Duration::from_secs(1));
+                    // The Lighting page has this button already.
+                    if self.tab != Tab::Lighting && ui.button("Stop music").clicked() {
+                        self.stop_music();
                     }
                 });
             }
@@ -292,7 +382,16 @@ impl App {
                     ui.label("");
                 }
                 Some(Ok(text)) => {
-                    ui.label(text);
+                    let undo = ui.horizontal(|ui| {
+                        ui.label(text);
+                        let possible = self.undo.is_some() && self.pending == 0;
+                        possible && ui.button("Undo").clicked()
+                    });
+                    if undo.inner
+                        && let Some(task) = self.undo.take()
+                    {
+                        self.send(task);
+                    }
                 }
                 Some(Err(text)) => {
                     ui.colored_label(ui.visuals().error_fg_color, sentence(text));
@@ -355,15 +454,22 @@ impl App {
         let modal = Modal::new(Id::unique("close")).show(ui.ctx(), |ui| {
             ui.set_width(420.0);
             ui.heading("Close without saving?");
-            ui.label("You have macros that are not saved on the keyboard. Closing loses them.");
+            let macros = self.macros.unsaved().is_some();
+            ui.label(match macros {
+                true => "You have macros that are not saved on the keyboard. Closing loses them.",
+                false => "You have keys that are not saved on the keyboard. Closing loses them.",
+            });
             ui.horizontal(|ui| {
                 if ui.add(primary("Keep editing")).clicked() {
-                    self.macros.open_unsaved();
-                    self.tab = Tab::Macros;
+                    if macros {
+                        self.macros.open_unsaved();
+                    }
+                    self.tab = if macros { Tab::Macros } else { Tab::Keys };
                     ui.close();
                 }
                 if ui.button("Close without saving").clicked() {
                     self.macros = MacrosTab::default();
+                    self.keys = KeysTab::default();
                     ui.send_viewport_cmd(ViewportCommand::Close);
                     ui.close();
                 }
@@ -378,7 +484,7 @@ impl App {
         ui.scope(|ui| {
             ui.disable();
             ui.set_opacity(0.3);
-            keyboard_view::show(ui, self.model, |_, _| Look::default());
+            keyboard_view::show(ui, self.model, false, |_, _| Look::default());
         });
         ui.add_space(24.0);
         ui.vertical_centered(|ui| {
@@ -408,7 +514,7 @@ impl eframe::App for App {
         let closing = ctx.input(|input| input.viewport().close_requested());
         // Half a picture would stay on the screen.
         let sending = matches!(self.busy, Some(Busy::Picture(_)));
-        if closing && (sending || self.macros.unsaved().is_some()) {
+        if closing && (sending || self.macros.unsaved().is_some() || self.keys.unsaved()) {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
             self.closing = !sending;
         }
@@ -446,7 +552,7 @@ impl eframe::App for App {
             .show(ui, |ui| match &mut taken {
                 Err(problem) => self.disconnected(ui, problem),
                 Ok(snapshot) => {
-                    let free = self.busy.is_none();
+                    let free = !matches!(self.busy, Some(Busy::Picture(_)));
                     ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
                         // Room for the scroll bar.
                         ui.set_max_width(ui.available_width() - 16.0);

@@ -6,8 +6,10 @@ use std::sync::atomic::AtomicBool;
 
 use ak820::keys::{self, Key, Layer};
 use ak820::lighting::{self, Change, EFFECTS};
+use ak820::names::{self, Names};
+use ak820::screen::{self, Fit};
 use ak820::settings::Setting;
-use ak820::{macros, profiles, screen, session};
+use ak820::{macros, profiles, session};
 
 const USAGE: &str = "\
 Usage: ak820 <command>
@@ -62,8 +64,10 @@ Usage: ak820 <command>
 
   music [color]   Show playing sound as bars on the keys, until you press Ctrl+C.
                   Needs the USB cable.
-  screen <file>   Show a picture or GIF on the screen. This replaces the stored
+  screen [--fill] <file>
+                  Show a picture or GIF on the screen. This replaces the stored
                   one, which cannot be read back. Long GIFs take up to 3 minutes.
+                  --fill cuts off the sides instead of leaving black around it.
                   Fn+Delete switches between the picture and the clock page.
   clock           Set the screen's clock to this computer's time.
 
@@ -114,7 +118,8 @@ fn main() -> ExitCode {
         ["pair", first, second, mode] => pair(first, second, mode),
         ["unpair", name] => unpair(name),
         ["clock"] => set_clock(),
-        ["screen", path] => set_screen(path),
+        ["screen", "--fill", path] => set_screen(path, Fit::Fill(0.5)),
+        ["screen", path] => set_screen(path, Fit::Whole),
         ["music"] => music(None),
         ["music", color] => music(Some(color)),
         ["macros"] => list_macros(),
@@ -256,6 +261,10 @@ fn actions() {
     for name in keys::actions() {
         println!("  {name}");
     }
+    println!("\nThe keyboard's own functions, which it has together with Fn:\n");
+    for name in keys::functions() {
+        println!("  {name}");
+    }
     println!("\nCombinations: one or two of ctrl, shift, alt, win, then a key, like ctrl+shift+t");
     println!("Macros: macro:1, macro:1:x5 or macro:1:loop");
     println!("Tap and hold: tap:esc,hold:ctrl or tap:esc,hold:ctrl:300");
@@ -271,8 +280,11 @@ fn list_macros() -> Result<(), String> {
     if stored.is_empty() {
         println!("no macros stored");
     }
+    let names = Names::open(names::file());
     for (slot, data) in stored {
-        println!("{:<4} {}", slot + 1, macros::describe(&data));
+        let name = names.get(&data).map(|name| format!("{name}: "));
+        let name = name.unwrap_or_default();
+        println!("{:<4} {name}{}", slot + 1, macros::describe(&data));
     }
     Ok(())
 }
@@ -318,9 +330,9 @@ fn set_clock() -> Result<(), String> {
     Ok(())
 }
 
-fn set_screen(path: &str) -> Result<(), String> {
+fn set_screen(path: &str, fit: Fit) -> Result<(), String> {
     let (info, _) = session::open()?.device_info().map_err(|e| e.to_string())?;
-    let data = screen::load(Path::new(path), info.screen_max_frames.into())?;
+    let data = screen::load(Path::new(path), info.screen_max_frames.into(), fit)?.data;
     session::send_picture(&data, |sent, count| {
         eprint!("\rsending {}%", u32::from(sent) * 100 / u32::from(count));
     })?;

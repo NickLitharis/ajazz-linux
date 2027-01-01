@@ -1,47 +1,103 @@
 //! The picture on the keyboard's screen.
 
-use std::path::Path;
-use std::sync::Arc;
+use std::cmp::Ordering;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use ak820::hidraw::Link;
-use ak820::screen;
+use ak820::screen::{self, Fit};
 use ak820::session::Snapshot;
 use eframe::egui::{
-    Align, Color32, ColorImage, Frame, Image, Layout, TextureHandle, TextureOptions, Ui, Vec2,
-    load::SizedTexture,
+    Align, Color32, ColorImage, Frame, Image, Layout, Slider, TextureHandle, TextureOptions, Ui,
+    Vec2, load::SizedTexture,
 };
 
 use crate::app::App;
 use crate::text::sentence;
-use crate::theme::{MUTED, NIGHT, hint, panel, primary};
-use crate::worker::{Purpose, Task};
+use crate::theme::{MUTED, NIGHT, choices, hint, panel, primary};
+use crate::worker::{Loaded, Purpose, Task, Worker};
 
 /// What the keyboard takes to store 4096 bytes.
 const MS_PER_PACKET: usize = 170;
 /// The size of the preview in the window.
-const SHOWN: f32 = 240.0;
+const SHOWN: f32 = 300.0;
 
-#[derive(Default)]
+/// Where a picture starts that is too wide or too high for the screen.
+const MIDDLE: f32 = 0.5;
+
 pub struct ScreenTab {
-    name: String,
-    picture: Option<Result<Arc<[u8]>, String>>,
+    path: PathBuf,
+    fit: Fit,
+    /// What to send and the shape of the original.
+    picture: Option<Result<Loaded, String>>,
     /// The time of each frame in milliseconds, and the frame.
     textures: Vec<(u32, TextureHandle)>,
 }
 
+impl Default for ScreenTab {
+    fn default() -> Self {
+        Self {
+            path: PathBuf::new(),
+            fit: Fit::Fill(MIDDLE),
+            picture: None,
+            textures: Vec::new(),
+        }
+    }
+}
+
 impl ScreenTab {
-    pub fn start(&mut self, path: &Path) {
-        let name = path.file_name().unwrap_or_default();
+    /// Starts to load another picture.
+    pub fn start(&mut self, path: PathBuf, worker: &Worker, max_frames: u16) {
+        let fit = match self.fit {
+            Fit::Whole => Fit::Whole,
+            Fit::Fill(_) => Fit::Fill(MIDDLE),
+        };
+        worker.load_picture(path.clone(), max_frames.into(), fit);
         *self = Self {
-            name: name.to_string_lossy().into_owned(),
+            path,
+            fit,
             ..Self::default()
         };
     }
 
-    pub fn set(&mut self, picture: Result<Arc<[u8]>, String>) {
-        self.picture = Some(picture);
-        self.textures.clear();
+    pub fn set(&mut self, path: &Path, fit: Fit, picture: Result<Loaded, String>) {
+        // Another choice may have been made in the meantime.
+        if self.path == path && self.fit == fit {
+            self.picture = Some(picture);
+            self.textures.clear();
+        }
+    }
+
+    /// Lets the user choose how a picture that is not square fits.
+    fn fitting(&mut self, ui: &mut Ui, shape: Ordering, worker: &Worker, max_frames: u16) {
+        let direction = match shape {
+            Ordering::Less => "Up or down",
+            Ordering::Equal => return,
+            Ordering::Greater => "Left or right",
+        };
+        let before = self.fit;
+        let fill = matches!(before, Fit::Fill(_));
+        choices(ui, |ui| {
+            if ui.selectable_label(fill, "Fill the screen").clicked() && !fill {
+                self.fit = Fit::Fill(MIDDLE);
+            }
+            if ui
+                .selectable_label(!fill, "Show the whole picture")
+                .clicked()
+            {
+                self.fit = Fit::Whole;
+            }
+        });
+        if let Fit::Fill(part) = &mut self.fit {
+            ui.horizontal(|ui| {
+                let label = ui.label(direction);
+                let slider = Slider::new(part, 0.0..=1.0).show_value(false);
+                ui.add(slider).labelled_by(label.id);
+            });
+        }
+        if self.fit != before {
+            worker.load_picture(self.path.clone(), max_frames.into(), self.fit);
+        }
     }
 
     fn preview(&mut self, ui: &mut Ui, data: &[u8]) {
@@ -102,7 +158,7 @@ impl App {
                 // Looks like the screen itself.
                 let bezel = Frame::new().fill(NIGHT).corner_radius(18).inner_margin(14);
                 bezel.show(ui, |ui| match &picture {
-                    Some(Ok(data)) => self.screen.preview(ui, data),
+                    Some(Ok((data, _))) => self.screen.preview(ui, data),
                     _ => {
                         let middle = Layout::centered_and_justified(ui.layout().main_dir());
                         ui.allocate_ui_with_layout(Vec2::splat(SHOWN), middle, |ui| {
@@ -127,19 +183,25 @@ impl App {
         &mut self,
         ui: &mut Ui,
         snapshot: &Snapshot,
-        picture: Option<Result<Arc<[u8]>, String>>,
+        picture: Option<Result<Loaded, String>>,
     ) {
         let cable = snapshot.link == Link::Cable;
         match picture {
-            None if self.screen.name.is_empty() => {}
+            None if self.screen.path.as_os_str().is_empty() => {
+                ui.label("The screen takes pictures in PNG, JPEG, GIF, WebP and BMP.");
+                ui.label("You see here how it will look before anything is sent.");
+            }
             None => {
                 ui.label("Reading the picture");
             }
             Some(Err(problem)) => {
                 ui.colored_label(ui.visuals().error_fg_color, sentence(&problem));
             }
-            Some(Ok(data)) => {
-                ui.heading(&self.screen.name);
+            Some(Ok((data, shape))) => {
+                let name = self.screen.path.file_name().unwrap_or_default();
+                ui.heading(name.to_string_lossy());
+                let max = snapshot.info.screen_max_frames;
+                self.screen.fitting(ui, shape, &self.worker, max);
                 let time = match data.len().div_ceil(4096) * MS_PER_PACKET / 1000 + 1 {
                     seconds @ ..90 => format!("{seconds} seconds"),
                     seconds => format!("{} minutes", (seconds + 30) / 60),

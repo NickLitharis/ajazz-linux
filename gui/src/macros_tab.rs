@@ -4,18 +4,21 @@ use std::collections::BTreeMap;
 
 use ak820::apps::Apps;
 use ak820::macros::SLOTS;
+use ak820::names::MAX_NAME;
 use ak820::session::Snapshot;
 use eframe::egui::{Align, Button, DragValue, Layout, TextEdit, Ui, vec2};
 
 use crate::app::App;
 use crate::keys_tab::{modifier_buttons, named_picker, picker};
 use crate::steps::{self, Step};
-use crate::text::{pretty, sentence};
+use crate::text::{self, sentence};
 use crate::theme::{hint, panel, primary};
 use crate::worker::Task;
 
 /// The width of the list.
-const LIST: f32 = 210.0;
+const LIST: f32 = 270.0;
+
+const NO_APPS: &str = "Only works on the Cinnamon desktop of Linux Mint";
 
 #[derive(Default)]
 pub struct MacrosTab {
@@ -25,6 +28,9 @@ pub struct MacrosTab {
 }
 
 struct Draft {
+    name: String,
+    /// The name when it was last saved.
+    saved_name: String,
     steps: Vec<Step>,
     /// What the keyboard holds. `None` is a new macro.
     stored: Option<Vec<u8>>,
@@ -33,8 +39,20 @@ struct Draft {
 }
 
 impl Draft {
+    fn new(step: Step) -> Self {
+        Self {
+            name: String::new(),
+            saved_name: String::new(),
+            steps: vec![step],
+            stored: None,
+            focus: Some(0),
+        }
+    }
+
     fn is_saved(&self) -> bool {
-        self.stored.is_some() && steps::store(&self.steps).ok() == self.stored
+        self.stored.is_some()
+            && self.name == self.saved_name
+            && steps::store(&self.steps).ok() == self.stored
     }
 
     /// Follows what the keyboard holds now. Returns false if the macro was deleted.
@@ -64,7 +82,8 @@ impl MacrosTab {
     pub fn unsaved(&self) -> Option<usize> {
         let empty = |step: &Step| matches!(step, Step::Text(text) if text.is_empty());
         self.drafts.iter().find_map(|(slot, draft)| {
-            let untouched = draft.stored.is_none() && draft.steps.iter().all(empty);
+            let blank = draft.name.is_empty() && draft.steps.iter().all(empty);
+            let untouched = draft.stored.is_none() && blank;
             (!draft.is_saved() && !untouched).then_some(*slot)
         })
     }
@@ -81,6 +100,22 @@ fn held(stored: &[(usize, Vec<u8>)], slot: usize) -> Option<&Vec<u8>> {
 }
 
 impl App {
+    /// What a macro is called where there is little room.
+    pub fn macro_name(&self, snapshot: &Snapshot, slot: usize) -> String {
+        let data = held(&snapshot.stored.macros, slot);
+        let name = data.and_then(|data| self.names.get(data));
+        name.map_or_else(|| format!("Macro {}", slot + 1), Into::into)
+    }
+
+    /// Its name, or else its number and what it does.
+    pub fn macro_title(&self, snapshot: &Snapshot, slot: usize) -> String {
+        let data = held(&snapshot.stored.macros, slot);
+        let name = data.and_then(|data| self.names.get(data));
+        let steps = data.map(|data| steps::read(data, &self.apps));
+        let steps = steps.unwrap_or_default();
+        steps::title(slot, name.unwrap_or_default(), &steps, &self.apps)
+    }
+
     pub fn macros_tab(&mut self, ui: &mut Ui, snapshot: &Snapshot) {
         let stored = &snapshot.stored.macros;
         if snapshot.macros_damaged || snapshot.unfinished.is_some() {
@@ -90,10 +125,15 @@ impl App {
         ui.heading("Let one key do a whole series");
         ui.label("A macro types text, presses keys or opens apps for you.");
         ui.add_space(8.0);
+        let tab = &mut self.macros;
+        if tab.open.is_none() {
+            let first = stored.iter().map(|(slot, _)| *slot).min();
+            tab.open = first.or(tab.drafts.keys().next().copied());
+        }
         ui.horizontal_top(|ui| {
             let down = Layout::top_down(Align::Min);
             ui.allocate_ui_with_layout(vec2(LIST, 0.0), down, |ui| {
-                panel(ui, |ui| self.macro_list(ui, stored));
+                panel(ui, |ui| self.macro_list(ui, snapshot));
             });
             ui.add_space(4.0);
             let rest = vec2(ui.available_width(), 0.0);
@@ -103,42 +143,67 @@ impl App {
         });
     }
 
-    fn macro_list(&mut self, ui: &mut Ui, stored: &[(usize, Vec<u8>)]) {
-        let held = |slot| held(stored, slot);
-        let MacrosTab { open, drafts } = &mut self.macros;
+    fn macro_list(&mut self, ui: &mut Ui, snapshot: &Snapshot) {
+        let held = |slot| held(&snapshot.stored.macros, slot);
         ui.with_layout(Layout::top_down_justified(Align::Min), |ui| {
             for slot in 0..SLOTS {
-                let saved = match (drafts.get(&slot), held(slot)) {
+                let (title, saved) = match (self.macros.drafts.get(&slot), held(slot)) {
                     (None, None) => continue,
-                    (None, Some(_)) => true,
-                    (Some(draft), _) => draft.is_saved(),
+                    (None, Some(_)) => (self.macro_title(snapshot, slot), true),
+                    (Some(draft), _) => {
+                        let title = steps::title(slot, &draft.name, &draft.steps, &self.apps);
+                        (title, draft.is_saved())
+                    }
                 };
                 let name = match saved {
-                    true => format!("Macro {}", slot + 1),
-                    false => format!("Macro {} (not saved)", slot + 1),
+                    true => title,
+                    false => format!("{title} (not saved)"),
                 };
-                if ui.selectable_label(*open == Some(slot), name).clicked() {
-                    *open = Some(slot);
+                let chosen = self.macros.open == Some(slot);
+                if ui.add(Button::selectable(chosen, name).wrap()).clicked() {
+                    self.macros.open = Some(slot);
                 }
             }
+            let MacrosTab { open, drafts } = &mut self.macros;
             let free = (0..SLOTS).find(|slot| held(*slot).is_none() && !drafts.contains_key(slot));
             if let Some(slot) = free
-                && ui
-                    .add(match open {
-                        None => primary("New macro"),
-                        Some(_) => Button::new("New macro"),
-                    })
-                    .clicked()
+                && open.is_some()
+                && ui.button("New macro").clicked()
             {
                 *open = Some(slot);
-                let draft = Draft {
-                    steps: vec![Step::Text(String::new())],
-                    stored: None,
-                    focus: Some(0),
-                };
-                drafts.insert(slot, draft);
+                drafts.insert(slot, Draft::new(Step::Text(String::new())));
+            }
+            if open.is_none() {
+                ui.label("No macros yet.");
             }
         });
+    }
+
+    /// Helps with the first macro.
+    fn first_macro(&mut self, ui: &mut Ui) {
+        ui.heading("Make your first macro");
+        ui.label("What should it do first? You can add more steps after that.");
+        ui.add_space(4.0);
+        ui.horizontal_wrapped(|ui| {
+            let open = Step::Open {
+                app: String::new(),
+                signal: None,
+            };
+            for (name, step, possible) in [
+                ("Type text", Step::Text(String::new()), true),
+                ("Press a key", Step::press("enter"), true),
+                ("Open an app", open, self.apps.supported),
+            ] {
+                let button = ui.add_enabled(possible, Button::new(name));
+                if button.clicked() {
+                    self.macros.open = Some(0);
+                    self.macros.drafts.insert(0, Draft::new(step));
+                }
+                button.on_disabled_hover_text(NO_APPS);
+            }
+        });
+        ui.add_space(4.0);
+        hint(ui, "When it is saved, choose the key that runs it in Keys.");
     }
 
     fn macro_editor(&mut self, ui: &mut Ui, snapshot: &Snapshot) {
@@ -146,7 +211,10 @@ impl App {
         let opened = open.and_then(|slot| {
             let draft = drafts.remove(&slot).or_else(|| {
                 let data = held(&snapshot.stored.macros, slot)?;
+                let name = self.names.get(data).unwrap_or_default();
                 Some(Draft {
+                    name: name.into(),
+                    saved_name: name.into(),
                     steps: steps::read(data, &self.apps),
                     stored: Some(data.clone()),
                     focus: None,
@@ -156,31 +224,29 @@ impl App {
         });
         let Some((slot, mut draft)) = opened else {
             *open = None;
-            ui.label("Choose a macro at the left, or make a new one.");
+            self.first_macro(ui);
             return;
         };
-        ui.heading(format!("Macro {}", slot + 1));
+        ui.horizontal(|ui| {
+            let label = ui.label("Name");
+            let automatic = steps::title(slot, "", &draft.steps, &self.apps);
+            let field = TextEdit::singleline(&mut draft.name)
+                .hint_text(automatic)
+                .char_limit(MAX_NAME)
+                .desired_width(300.0);
+            ui.add(field).labelled_by(label.id);
+        });
         self.run_by(ui, snapshot, slot);
         ui.add_space(8.0);
         edit_steps(ui, &mut draft, &mut self.apps);
         ui.add_space(8.0);
-        if self.macro_buttons(ui, snapshot, slot, &draft) {
+        if self.macro_buttons(ui, snapshot, slot, &mut draft) {
             self.macros.drafts.insert(slot, draft);
         }
     }
 
     fn run_by(&self, ui: &mut Ui, snapshot: &Snapshot, slot: usize) {
-        let keys: Vec<_> = snapshot
-            .stored
-            .keys_running(slot)
-            .map(|key| {
-                key.to_string()
-                    .split('+')
-                    .map(pretty)
-                    .collect::<Vec<_>>()
-                    .join(" + ")
-            })
-            .collect();
+        let keys: Vec<_> = snapshot.stored.keys_running(slot).map(text::key).collect();
         hint(
             ui,
             match keys.is_empty() {
@@ -196,18 +262,29 @@ impl App {
         ui: &mut Ui,
         snapshot: &Snapshot,
         slot: usize,
-        draft: &Draft,
+        draft: &mut Draft,
     ) -> bool {
         let new = steps::store(&draft.steps);
         let mut keep = true;
         ui.horizontal(|ui| {
             let changed = new.as_ref().ok() != draft.stored.as_ref();
-            let save = primary("Save macro");
-            if ui.add_enabled(new.is_ok() && changed, save).clicked() {
-                let links = steps::links(&draft.steps);
-                self.send(Task::SetMacro(slot, new.clone().ok(), links));
+            let renamed = draft.name != draft.saved_name;
+            let save = ui.add_enabled(new.is_ok() && (changed || renamed), primary("Save macro"));
+            if let Ok(data) = &new
+                && save.clicked()
+            {
+                if changed {
+                    let links = steps::links(&draft.steps);
+                    self.send(Task::SetMacro(slot, Some(data.clone()), links));
+                }
+                let named = self.names.set(data, &draft.name);
+                draft.saved_name.clone_from(&draft.name);
+                match named {
+                    Ok(()) if changed => {}
+                    named => self.say(named.map(|()| "Name saved".into())),
+                }
             }
-            if changed || draft.stored.is_none() {
+            if changed || renamed || draft.stored.is_none() {
                 let text = match draft.stored {
                     Some(_) => "Undo changes",
                     None => "Discard",
@@ -218,9 +295,15 @@ impl App {
                 let in_use = snapshot.stored.keys_running(slot).next().is_some();
                 let delete = ui.add_enabled(!in_use, Button::new("Delete macro"));
                 if delete.clicked() {
-                    self.send(Task::SetMacro(slot, None, Vec::new()));
+                    let back = Task::SetMacro(slot, draft.stored.clone(), Vec::new());
+                    self.send_with_undo(Task::SetMacro(slot, None, Vec::new()), back);
                 }
-                delete.on_disabled_hover_text("First give its key another action, in Keys");
+                if in_use {
+                    hint(
+                        ui,
+                        "To delete it, first give its key another action in Keys.",
+                    );
+                }
             }
             if let Err(problem) = &new {
                 ui.label(sentence(problem));
@@ -290,7 +373,7 @@ fn edit_steps(ui: &mut Ui, draft: &mut Draft, apps: &mut Apps) {
                 signal: None,
             });
         }
-        open.on_disabled_hover_text("Only works on the Cinnamon desktop of Linux Mint");
+        open.on_disabled_hover_text(NO_APPS);
     });
 }
 
@@ -331,10 +414,11 @@ fn edit_step(ui: &mut Ui, index: usize, step: &mut Step, focus: bool, apps: &mut
             let label = ui.label("Open");
             let before = app.clone();
             let options = apps.installed.iter().map(|(id, _)| id.as_str());
-            named_picker(ui, &label, ("open", index), app, options, |app| match app {
+            let shown = |app: &str| match app {
                 "" => "Choose an app".into(),
                 app => apps.name(app).into(),
-            });
+            };
+            named_picker(ui, &label, ("open", index), app, options, |_| 0, shown);
             if *app != before {
                 *signal = apps.signal(app);
             }

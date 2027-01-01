@@ -247,11 +247,27 @@ impl<D: AsFd> Keyboard<D> {
     /// Gives every light in `positions` the same color, and confirms what is stored.
     /// The colors only show while the custom effect is selected.
     pub fn set_key_colors(&self, positions: &[usize], color: [u8; 3]) -> io::Result<()> {
+        self.change_key_colors(|colors| {
+            for &position in positions {
+                colors[position * 4 + 1..][..3].copy_from_slice(&color);
+            }
+        })
+    }
+
+    /// Puts back what `key_colors` returned before.
+    pub fn put_back_key_colors(&self, before: &[u8]) -> io::Result<()> {
+        self.change_key_colors(|colors| {
+            let lights = before.as_chunks::<4>().0;
+            for (light, before) in colors.as_chunks_mut::<4>().0.iter_mut().zip(lights) {
+                light[1..].copy_from_slice(&before[1..]);
+            }
+        })
+    }
+
+    fn change_key_colors(&self, change: impl FnOnce(&mut [u8])) -> io::Result<()> {
         let current = self.key_colors()?;
         let mut wanted = current.clone();
-        for &position in positions {
-            wanted[position * 4 + 1..][..3].copy_from_slice(&color);
-        }
+        change(&mut wanted);
         if wanted == current {
             return Ok(());
         }
