@@ -65,6 +65,7 @@ Usage: ak820 <command>
   music [color]   Show playing sound as bars on the keys, until you press Ctrl+C.
   screen <file>   Show a picture or GIF on the screen. This replaces the stored
                   one, which cannot be read back. Long GIFs take up to 3 minutes.
+                  Fn+Delete switches between the picture and the clock page.
   clock           Set the screen's clock to this computer's time.
 
   macros          Show the stored macros.
@@ -425,6 +426,7 @@ fn set_screen(path: &str) -> Result<(), String> {
     .map_err(|e| format!("{e}\nThe picture is incomplete. Run the command again."))?;
     eprintln!();
     println!("frames sent: {}", data[0]);
+    println!("Fn+Delete switches between the picture and the clock page");
     Ok(())
 }
 

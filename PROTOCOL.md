@@ -103,7 +103,7 @@ Clock data, 24 bytes: `5A 01 5A`, year without the century, month, day, hour, mi
 
 Sent on usage page `FF67` in reports of 4104 bytes. Header: `AA 50`, packet number (u16), packet count (u16), `50 06`. Then 4096 bytes of data, padded with zeros. The answer is `55 41`.
 
-Data: a 256-byte header, then 128x128 little-endian RGB565 for each frame. Header byte 0 is the number of frames, then one duration per frame in units of 2 ms (255 at most). The driver always sets the last duration to 0 and fills the rest with `FF`. There is no command to read the picture back. Tested with 132 frames (1057 packets), which took 3 minutes; the keyboard takes about 170 ms per packet.
+Data: a 256-byte header, then 128x128 little-endian RGB565 for each frame. Header byte 0 is the number of frames, then one duration per frame in units of 2 ms (255 at most). The driver always sets the last duration to 0 and fills the rest with `FF`. There is no command to read the picture back. Tested with 132 frames (1057 packets), which took 3 minutes; the keyboard takes about 170 ms per packet. Afterwards the screen stayed on the picture until the user pressed Fn+Delete.
 
 ### Read sizes and observed contents
 
