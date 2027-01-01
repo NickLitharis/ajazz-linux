@@ -13,11 +13,36 @@ use rustix::io::Errno;
 use crate::protocol::{FRAME_LEN, is_response};
 
 const KEYBOARD: (u16, u16) = (0x0C45, 0x880D);
-const CONTROL_USAGE_PAGE: u16 = 0xFF68;
+const RECEIVER: (u16, u16) = (0x0C45, 0xFEFA);
+
+/// How the keyboard is reached.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Link {
+    Cable,
+    Receiver,
+}
+
+impl Link {
+    fn from_id(id: (u16, u16)) -> Option<Link> {
+        match id {
+            KEYBOARD => Some(Link::Cable),
+            RECEIVER => Some(Link::Receiver),
+            _ => None,
+        }
+    }
+
+    fn control_usage_page(self) -> u16 {
+        match self {
+            Link::Cable => 0xFF68,
+            Link::Receiver => 0xFF60,
+        }
+    }
+}
 
 #[derive(Debug)]
 pub struct Interface {
     pub node: PathBuf,
+    pub link: Link,
     pub name: String,
     pub usage_page: Option<u16>,
     pub output_bytes: usize,
@@ -25,11 +50,26 @@ pub struct Interface {
 
 impl Interface {
     pub fn is_control(&self) -> bool {
-        self.usage_page == Some(CONTROL_USAGE_PAGE) && self.output_bytes == FRAME_LEN
+        self.usage_page == Some(self.link.control_usage_page()) && self.output_bytes == FRAME_LEN
     }
 }
 
-/// Lists the keyboard's HID interfaces without opening any device node.
+/// Picks the interface to talk to. The cable wins, because the receiver stays plugged in.
+pub fn control(interfaces: &[Interface]) -> Result<&Interface, &'static str> {
+    for link in [Link::Cable, Link::Receiver] {
+        let mut controls = interfaces
+            .iter()
+            .filter(|interface| interface.link == link && interface.is_control());
+        match (controls.next(), controls.next()) {
+            (Some(control), None) => return Ok(control),
+            (Some(_), Some(_)) => return Err("more than one keyboard found; connect only one"),
+            (None, _) => {}
+        }
+    }
+    Err("the keyboard has no supported control interface")
+}
+
+/// Lists the HID interfaces of the keyboard and its receiver without opening any device node.
 pub fn interfaces() -> io::Result<Vec<Interface>> {
     interfaces_in(Path::new("/sys/class/hidraw"))
 }
@@ -48,15 +88,19 @@ fn interfaces_in(class_dir: &Path) -> io::Result<Vec<Interface>> {
                 .lines()
                 .find_map(|line| line.strip_prefix(key)?.strip_prefix('='))
         };
-        if field("HID_ID").and_then(parse_usb_id) != Some(KEYBOARD) {
+        let Some(link) = field("HID_ID")
+            .and_then(parse_usb_id)
+            .and_then(Link::from_id)
+        else {
             continue;
-        }
+        };
         let Ok(descriptor) = fs::read(device.join("report_descriptor")) else {
             continue;
         };
         let (usage_page, output_bytes) = inspect_descriptor(&descriptor);
         found.push(Interface {
             node: Path::new("/dev").join(entry.file_name()),
+            link,
             name: field("HID_NAME").unwrap_or_default().to_owned(),
             usage_page,
             output_bytes,
@@ -130,7 +174,7 @@ pub fn transact(
         if remaining.is_zero() {
             return Err(io::Error::new(
                 io::ErrorKind::TimedOut,
-                "the keyboard did not answer",
+                "the keyboard did not answer; if it is wireless, press a key to wake it",
             ));
         }
         let wait = Timespec::try_from(remaining).map_err(io::Error::other)?;
@@ -178,10 +222,45 @@ mod tests {
         0x91, 0x02, 0xC0,
     ];
 
+    // Read from the receiver; its other vendor interface differs only in the usage page.
+    const RECEIVER_CONTROL: &[u8] = &[
+        0x06, 0x60, 0xFF, 0x09, 0x61, 0xA1, 0x01, 0x09, 0x62, 0x15, 0x00, 0x26, 0xFF, 0x00, 0x95,
+        0x40, 0x75, 0x08, 0x81, 0x02, 0x09, 0x63, 0x15, 0x00, 0x26, 0xFF, 0x00, 0x95, 0x40, 0x75,
+        0x08, 0x91, 0x02, 0xC0,
+    ];
+
+    fn interface(node: &str, link: Link, usage_page: u16) -> Interface {
+        Interface {
+            node: node.into(),
+            link,
+            name: String::new(),
+            usage_page: Some(usage_page),
+            output_bytes: FRAME_LEN,
+        }
+    }
+
+    #[test]
+    fn prefers_the_cable() {
+        let both = [
+            interface("a", Link::Receiver, 0xFF59),
+            interface("b", Link::Receiver, 0xFF60),
+            interface("c", Link::Cable, 0xFF68),
+        ];
+        assert_eq!(control(&both).unwrap().node, Path::new("c"));
+        assert_eq!(control(&both[..2]).unwrap().node, Path::new("b"));
+        assert!(control(&both[..1]).is_err());
+        let two = [
+            interface("a", Link::Cable, 0xFF68),
+            interface("b", Link::Cable, 0xFF68),
+        ];
+        assert!(control(&two).is_err());
+    }
+
     #[test]
     fn reads_usage_page_and_output_size() {
         assert_eq!(inspect_descriptor(CONTROL), (Some(0xFF68), 64));
         assert_eq!(inspect_descriptor(SCREEN), (Some(0xFF67), 4104));
+        assert_eq!(inspect_descriptor(RECEIVER_CONTROL), (Some(0xFF60), 64));
         assert_eq!(inspect_descriptor(&CONTROL[..2]), (None, 0));
     }
 
@@ -196,7 +275,7 @@ mod tests {
     fn discovery_ignores_other_devices() {
         let root = std::env::temp_dir().join(format!("ak820-sysfs-{}", std::process::id()));
         for (node, id, descriptor) in [
-            ("hidraw0", "0003:00000C45:0000FEFA", CONTROL),
+            ("hidraw0", "0003:00001532:00000083", CONTROL),
             ("hidraw1", "0003:00000C45:0000880D", SCREEN),
             ("hidraw2", "0003:00000C45:0000880D", CONTROL),
         ] {

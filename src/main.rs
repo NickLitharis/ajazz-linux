@@ -127,7 +127,7 @@ fn main() -> ExitCode {
 fn find_interfaces() -> Result<Vec<hidraw::Interface>, String> {
     let found = hidraw::interfaces().map_err(|e| format!("cannot list HID devices: {e}"))?;
     if found.is_empty() {
-        return Err("no AK820 Pro (0c45:880d) found; connect it by USB cable".into());
+        return Err("no AK820 Pro found; connect its USB cable or its wireless receiver".into());
     }
     Ok(found)
 }
@@ -154,12 +154,7 @@ fn list() -> Result<(), String> {
 
 fn open_keyboard() -> Result<Keyboard<File>, String> {
     let found = find_interfaces()?;
-    let mut controls = found.iter().filter(|interface| interface.is_control());
-    let control = match (controls.next(), controls.next()) {
-        (Some(control), None) => control,
-        (None, _) => return Err("the keyboard has no supported control interface".into()),
-        (Some(_), Some(_)) => return Err("more than one keyboard found; connect only one".into()),
-    };
+    let control = hidraw::control(&found)?;
     hidraw::open(control)
         .map(Keyboard)
         .map_err(|e| format!("cannot open {}: {e}", control.node.display()))
