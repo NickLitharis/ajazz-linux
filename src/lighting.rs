@@ -10,6 +10,9 @@ const BRIGHTNESS: usize = 9;
 const SPEED: usize = 10;
 const DIRECTION: usize = 11;
 
+/// The keyboard has levels 1 to 6, where 1 is dark. We show them as 0, 2, 4, 6, 8 and 10.
+pub const MAX_BRIGHTNESS: u8 = 10;
+
 const OFF: u8 = 0;
 const CUSTOM: u8 = 128;
 /// What the keyboard stores after being set to `CUSTOM`.
@@ -123,6 +126,7 @@ pub struct Change {
     /// An effect name, or `off`.
     pub effect: Option<String>,
     pub color: Option<Color>,
+    /// An even number up to `MAX_BRIGHTNESS`.
     pub brightness: Option<u8>,
     pub speed: Option<u8>,
     pub direction: Option<Direction>,
@@ -141,7 +145,7 @@ impl Change {
             let mut value = || args.next().copied().ok_or(format!("{arg} needs a value"));
             match arg {
                 "--color" => set(&mut change.color, arg, parse_color(value()?)?)?,
-                "--brightness" => set(&mut change.brightness, arg, parse_level(arg, value()?)?)?,
+                "--brightness" => set(&mut change.brightness, arg, parse_brightness(value()?)?)?,
                 "--speed" => set(&mut change.speed, arg, parse_level(arg, value()?)?)?,
                 "--direction" => set(&mut change.direction, arg, parse_direction(value()?)?)?,
                 _ => return Err(format!("unknown option {arg}")),
@@ -179,6 +183,15 @@ pub fn parse_key_color(text: &str) -> Result<[u8; 3], String> {
             Color::Rgb(rgb) => Ok(rgb),
             Color::Rainbow => Err("a key cannot be rainbow; give a color like ff8800".into()),
         },
+    }
+}
+
+fn parse_brightness(text: &str) -> Result<u8, String> {
+    match text.parse() {
+        Ok(level @ 0..=MAX_BRIGHTNESS) if level % 2 == 0 => Ok(level),
+        _ => Err(format!(
+            "--brightness must be 0, 2, 4, 6, 8 or 10, not {text}"
+        )),
     }
 }
 
@@ -251,8 +264,9 @@ impl Lighting {
         self.0[RAINBOW] != 0
     }
 
+    /// From 0, which is dark, to `MAX_BRIGHTNESS`.
     pub fn brightness(&self) -> u8 {
-        self.0[BRIGHTNESS]
+        self.0[BRIGHTNESS].saturating_sub(1).saturating_mul(2)
     }
 
     pub fn speed(&self) -> u8 {
@@ -294,7 +308,7 @@ impl Lighting {
         }
 
         if let Some(level) = change.brightness {
-            bytes[BRIGHTNESS] = level;
+            bytes[BRIGHTNESS] = level / 2 + 1;
         }
         if change.color.is_none() && change.speed.is_none() && change.direction.is_none() {
             return Ok(new);
@@ -348,7 +362,7 @@ impl fmt::Display for Lighting {
                 _ => write!(f, ", rainbow")?,
             }
         }
-        write!(f, ", brightness {}", bytes[BRIGHTNESS])?;
+        write!(f, ", brightness {}", self.brightness())?;
         if effect.speed {
             write!(f, ", speed {}", bytes[SPEED])?;
         }
@@ -385,7 +399,7 @@ mod tests {
     fn describes_the_original_lighting() {
         assert_eq!(
             original().to_string(),
-            "waves, rainbow, brightness 6, speed 3, direction right"
+            "waves, rainbow, brightness 10, speed 3, direction right"
         );
     }
 
@@ -403,6 +417,15 @@ mod tests {
             new.to_string(),
             "waves, color ff8001, brightness 2, speed 5, direction left"
         );
+    }
+
+    #[test]
+    fn brightness_goes_from_dark_to_ten() {
+        for (shown, stored) in [(0, 1), (2, 2), (4, 3), (6, 4), (8, 5), (10, 6)] {
+            let new = apply(&original(), &format!("--brightness {shown}")).unwrap();
+            assert_eq!(new.as_bytes()[BRIGHTNESS], stored);
+            assert_eq!(new.brightness(), shown);
+        }
     }
 
     #[test]
@@ -466,7 +489,7 @@ mod tests {
             "ripples --direction left",
             "waves --direction up",
             "interchange --direction left",
-            "off --brightness 3",
+            "off --brightness 4",
             "custom --color ff0000",
             "custom --speed 2",
         ] {
@@ -478,14 +501,14 @@ mod tests {
     fn custom_keeps_brightness() {
         let custom = apply(&original(), "custom").unwrap();
         assert_eq!(custom.as_bytes()[EFFECT], 128);
-        assert_eq!(custom.to_string(), "custom, brightness 6");
+        assert_eq!(custom.to_string(), "custom, brightness 10");
 
         let mut stored = *custom.as_bytes();
         stored[EFFECT] = STORED_CUSTOM;
         let stored = Lighting::from(stored);
         assert!(stored == custom && stored.shows_key_colors());
         // The keyboard is sent the number the driver uses, not the one it reports.
-        let dimmed = apply(&stored, "--brightness 3").unwrap();
+        let dimmed = apply(&stored, "--brightness 4").unwrap();
         assert_eq!(dimmed.as_bytes()[EFFECT], CUSTOM);
         let error = apply(&stored, "--speed 3").unwrap_err();
         assert_eq!(error, "custom has no speed option");
@@ -509,6 +532,8 @@ mod tests {
             "--speed 0",
             "--speed 7",
             "--brightness -1",
+            "--brightness 3",
+            "--brightness 12",
             "--speed 2 --speed 3",
             "--color ff00",
             "--color +f0000",

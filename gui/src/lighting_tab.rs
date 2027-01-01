@@ -1,8 +1,10 @@
 //! Effects, colors for single keys, and music.
 
+use std::ops::RangeInclusive;
+
 use ak820::hidraw::Link;
 use ak820::keys;
-use ak820::lighting::{Change, Color, EFFECTS, Lighting};
+use ak820::lighting::{Change, Color, EFFECTS, Lighting, MAX_BRIGHTNESS};
 use ak820::session::Snapshot;
 use eframe::egui::{
     Align, Color32, Layout, Role, Sense, Slider, Stroke, Ui, WidgetInfo, ecolor::Hsva, vec2,
@@ -189,7 +191,13 @@ impl App {
             );
             ui.add_space(4.0);
         }
-        if let Some(level) = level(ui, "Brightness", lighting.brightness()) {
+        if let Some(level) = level(
+            ui,
+            "Brightness",
+            lighting.brightness(),
+            0..=MAX_BRIGHTNESS,
+            2,
+        ) {
             let change = Change {
                 brightness: Some(level),
                 ..Change::default()
@@ -197,7 +205,7 @@ impl App {
             self.change(lighting, change);
         }
         if effect.speed
-            && let Some(level) = level(ui, "Speed", lighting.speed())
+            && let Some(level) = level(ui, "Speed", lighting.speed(), 1..=6, 1)
         {
             let change = Change {
                 speed: Some(level),
@@ -290,14 +298,21 @@ impl App {
 }
 
 /// A slider for brightness or speed. Returns the new level.
-fn level(ui: &mut Ui, name: &str, mut level: u8) -> Option<u8> {
+fn level(
+    ui: &mut Ui,
+    name: &str,
+    mut level: u8,
+    range: RangeInclusive<u8>,
+    step: u8,
+) -> Option<u8> {
     let slider = ui.horizontal(|ui| {
         let left = ui.cursor().min.x;
         let label = ui.label(name);
         // Puts the sliders below each other.
         ui.add_space(84.0 - (ui.cursor().min.x - left));
         ui.spacing_mut().slider_width = ui.available_width() - 48.0;
-        ui.add(Slider::new(&mut level, 1..=6)).labelled_by(label.id)
+        let slider = Slider::new(&mut level, range).step_by(step.into());
+        ui.add(slider).labelled_by(label.id)
     });
     slider.inner.changed().then_some(level)
 }

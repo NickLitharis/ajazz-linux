@@ -138,7 +138,7 @@ dependencies = [
 
 [[package]]
 name = "ak820"
-version = "0.5.1"
+version = "0.5.2"
 dependencies = [
  "image",
  "rustix 1.1.7",
@@ -146,7 +146,7 @@ dependencies = [
 
 [[package]]
 name = "ak820-gui"
-version = "0.5.1"
+version = "0.5.2"
 dependencies = [
  "ak820",
  "eframe",

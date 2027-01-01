@@ -100,7 +100,7 @@ The driver streams music lighting with `32` over USB. The data is position, R, G
 
 ### Reading the lights (`33`, `3B`)
 
-`33` returns the color each light has at that moment, over USB. It stores nothing. The request and the answer are 512 bytes in the usual addressed 56-byte frames: 128 entries of position, R, G, B, with zeros for the colors in the request. Tested: all ten frames take 21 ms, and the brightness setting is part of the colors. Positions without a light return other values. Effects 2, 13, 14 and 15 (point-on, fire, two-birds, ripples) are dark until a key is pressed.
+`33` returns the color each light has at that moment, over USB. It stores nothing. The request and the answer are 512 bytes in the usual addressed 56-byte frames: 128 entries of position, R, G, B, with zeros for the colors in the request. Tested: all ten frames take 21 ms, and the brightness setting is part of the colors: at brightness 1 to 6, white reads as 0, 37, 77, 157, 197 and 247, for static (also rainbow) and custom alike. So 1 is dark, and our tools show 1-6 as 0, 2, 4, 6, 8 and 10. Positions without a light return other values. Effects 2, 13, 14 and 15 (point-on, fire, two-birds, ripples) are dark until a key is pressed.
 
 `3B` does the same through the receiver. Not tested yet; this comes from the driver. The request is a list of positions, two bytes each, low byte first. The answer has two bytes for each position, high byte first: five bits of red, six of green, five of blue. Byte 5 of the answer's header is the battery level.
 
@@ -171,5 +171,5 @@ Framing, the query, and the lighting payload agree. Before reusing its code (com
 - It does not list PID `880D` or `FEFA`.
 - Its settings write (`21`) sends zero for bytes 16-24. The current driver stores NKRO, wireless report rate, power mode, and other settings there, so that code could reset them. Read all 56 bytes, change only the intended ones, and write the rest back.
 - Its direction values are 0 left, 1 down, 2 up, 3 right. The driver uses the values given above.
-- It documents brightness and speed as 0-5. The driver configures 1-6 for our keyboard, which currently reports brightness 6.
+- It documents brightness and speed as 0-5. The driver configures 1-6 for our keyboard, which currently reports brightness 6. Brightness 0 is stored and dark, like 1.
 - It omits device-info offsets 32-38.
