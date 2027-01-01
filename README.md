@@ -48,6 +48,8 @@ ak820 backup my-keyboard.txt
 ak820 --help
 ```
 
-A backup does not include the screen picture.
+A profile holds your keys, lighting, macros and settings, so that you can switch between setups. Save and use them in Profiles, or run `ak820 profile save Games` and `ak820 profile use Games`. They are kept on this computer, in `~/.local/share/ak820/profiles`.
+
+Backups and profiles do not include the screen picture.
 
 Holding Fn+Space resets the keyboard to its factory settings. To turn that off, open Keys, choose Together with Fn, click Space, and save the action Nothing. Or run `ak820 key fn+space none`.

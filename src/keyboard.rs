@@ -9,7 +9,7 @@ use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 use std::time::Duration;
 
-use crate::hidraw::transact;
+use crate::hidraw::{Link, transact};
 use crate::keys::{self, Entry, Key, Layer};
 use crate::lighting::Lighting;
 use crate::macros;
@@ -27,6 +27,8 @@ const MACRO_INDEX_LEN: usize = 400;
 const KEY_TABLE_LEN: usize = 512;
 const SETTINGS_LEN: usize = 56;
 const COLORS_LEN: usize = 512;
+/// Positions a light can have.
+pub const LIGHTS: usize = 128;
 
 /// The slot and stored form of each macro, in slot order.
 pub type Macros = Vec<(usize, Vec<u8>)>;
@@ -453,6 +455,46 @@ impl<D: AsFd> Keyboard<D> {
         Ok(())
     }
 
+    /// The color each light has right now, by position. Changes nothing.
+    pub fn lights(&self, link: Link) -> io::Result<Vec<[u8; 3]>> {
+        let mut lights = vec![[0; 3]; LIGHTS];
+        match link {
+            Link::Cable => {
+                let asked: Vec<u8> = (0..LIGHTS as u8).flat_map(|at| [at, 0, 0, 0]).collect();
+                let answer = self.ask(Live::ReadLights, &asked)?;
+                for (light, [_, rgb @ ..]) in lights.iter_mut().zip(answer.as_chunks::<4>().0) {
+                    *light = *rgb;
+                }
+            }
+            Link::Receiver => {
+                let positions: Vec<u8> = keys::lights().map(|(_, at)| at as u8).collect();
+                let asked: Vec<u8> = positions.iter().flat_map(|&at| [at, 0]).collect();
+                let answer = self.ask(Live::ReadLightsWireless, &asked)?;
+                for (at, color) in positions.into_iter().zip(answer.as_chunks::<2>().0) {
+                    // Five bits of red, six of green, five of blue.
+                    let color = u16::from_be_bytes(*color);
+                    lights[usize::from(at)] =
+                        [color >> 8 & 0xF8, color >> 3 & 0xFC, color << 3 & 0xF8].map(|c| c as u8);
+                }
+            }
+        }
+        Ok(lights)
+    }
+
+    /// Sends `data` and returns the answer, which has the same length.
+    fn ask(&self, command: Live, data: &[u8]) -> io::Result<Vec<u8>> {
+        let mut answer = Vec::with_capacity(data.len());
+        let count = data.len().div_ceil(CHUNK_LEN);
+        for (i, chunk) in data.chunks(CHUNK_LEN).enumerate() {
+            let frame = live_request(command, (i * CHUNK_LEN) as u16, chunk, i + 1 == count);
+            let response = transact(&self.0, &frame, command as u8, READ_TIMEOUT)?;
+            let part = payload(&frame, &response)
+                .ok_or_else(|| invalid("unexpected answer about the lights".into()))?;
+            answer.extend_from_slice(part);
+        }
+        Ok(answer)
+    }
+
     /// Sets the clock on the screen. `time` is the year without the century, month, day,
     /// hour, minute, second, and weekday counted from Sunday as 0.
     pub fn set_clock(&self, time: [u8; 7]) -> io::Result<()> {
@@ -716,14 +758,19 @@ mod tests {
                 let at = usize::from(u16::from_le_bytes([request[3], request[4]]));
                 let mut defaults = vec![0xD0; 512];
                 let region = match request[1] {
-                    0x1C => &mut defaults,
+                    0x1C | 0x33 | 0x3B => &mut defaults,
                     command => &mut memory[usize::from(command & 0xF)],
                 };
                 let stored = &mut region[at..at + count];
                 match request[1] >> 4 {
                     1 => reply[8..8 + count].copy_from_slice(stored),
                     2 => stored.copy_from_slice(&request[8..8 + count]),
-                    3 => {} // not stored
+                    3 => {
+                        // Not stored. Every byte of the answer is different.
+                        for (i, byte) in reply[8..8 + count].iter_mut().enumerate() {
+                            *byte = request[8 + i] + i as u8;
+                        }
+                    }
                     _ => panic!("unexpected command {:#x}", request[1]),
                 }
                 tamper(&mut reply);
@@ -769,6 +816,44 @@ mod tests {
         assert_eq!(keys.len(), 10);
         assert_eq!(keys[9][2..7], [8, 0xF8, 0x01, 0, 1]);
         assert!(keys[..9].iter().all(|r| r[2] == 56 && r[6] == 0));
+    }
+
+    #[test]
+    fn reads_the_lights_through_the_cable() {
+        let (lights, requests, after) =
+            with_fake(memory(), |_| {}, |keyboard| keyboard.lights(Link::Cable));
+        let lights = lights.unwrap();
+        assert_eq!(after, memory());
+        assert_eq!(lights.len(), LIGHTS);
+        assert_eq!(lights[..2], [[1, 2, 3], [5, 6, 7]]);
+        assert_eq!(
+            lights[15],
+            [5, 6, 7],
+            "the second light of the second frame"
+        );
+        assert_eq!(requests.len(), 10);
+        assert_eq!(requests[9][..8], [0xAA, 0x33, 8, 0xF8, 0x01, 0, 1, 0]);
+        assert_eq!(requests[9][8..16], [126, 0, 0, 0, 127, 0, 0, 0]);
+    }
+
+    #[test]
+    fn reads_the_lights_through_the_receiver() {
+        // The receiver reports the battery level in every answer.
+        let (lights, requests, _) = with_fake(
+            memory(),
+            |reply| reply[5] = 80,
+            |keyboard| keyboard.lights(Link::Receiver),
+        );
+        let (_, second) = keys::lights().nth(1).unwrap();
+        assert_eq!(requests[0][..2], [0xAA, 0x3B]);
+        assert_eq!(requests[0][10..12], [second as u8, 0]);
+        // The answer to the second light is its position plus 2, and then 3.
+        let high = second as u8 + 2;
+        assert_eq!(
+            lights.unwrap()[second],
+            [high & 0xF8, high << 5, 0x18],
+            "red, green and blue"
+        );
     }
 
     #[test]

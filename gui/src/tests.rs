@@ -7,6 +7,7 @@ use ak820::keyboard::Backup;
 use ak820::keys::{self, Key};
 use ak820::lighting::{Change, Lighting};
 use ak820::macros;
+use ak820::profiles::Profile;
 use ak820::protocol::{DeviceInfo, Version};
 use ak820::session::Snapshot;
 use egui_kittest::Harness;
@@ -100,6 +101,8 @@ fn snapshot(effect: &str) -> Snapshot {
         macros_damaged: false,
         default_fn_keys: vec![0; 512],
         unfinished: None,
+        profiles: Vec::new(),
+        profile: None,
     }
 }
 
@@ -306,6 +309,88 @@ fn closing_asks_about_unsaved_macros() {
     assert!(!close(&mut window));
     window.click("Close without saving");
     assert!(close(&mut window), "the user agreed");
+}
+
+#[test]
+fn effects_that_wait_for_keys_say_so() {
+    let hint = "This effect stays dark until you press keys on your keyboard.";
+    for (effect, waits) in [("ripples", true), ("waves", false)] {
+        let window = Window::open(snapshot(effect));
+        let shown = window.harness.query_by_label(hint).is_some();
+        assert_eq!(shown, waits, "{effect}");
+    }
+}
+
+#[test]
+fn profiles_ask_before_losing_changes() {
+    let holding = |effect: &str, current: &str| {
+        let mut holding = snapshot(effect);
+        holding.profiles = [("Games", "waves"), ("Work", "static")]
+            .map(|(name, effect)| Profile {
+                name: name.into(),
+                saved: Ok(snapshot(effect).stored),
+            })
+            .into();
+        holding.profile = Some(current.into());
+        holding
+    };
+    let use_work = |keep: Option<&str>| Task::UseProfile {
+        name: "Work".into(),
+        keep: keep.map(Into::into),
+    };
+
+    let mut window = Window::open(holding("waves", "Games"));
+    window.click("Profiles");
+    window.harness.get_by_label("In use");
+    let uses = |window: &Window| -> Vec<_> {
+        let all = window.harness.get_all_by_label("Use");
+        all.map(|button| button.rect().center()).collect()
+    };
+    let press = |window: &mut Window| {
+        let at = *uses(window).last().unwrap();
+        window.harness.hover_at(at);
+        window.harness.drag_at(at);
+        window.harness.drop_at(at);
+        window.harness.run();
+    };
+    press(&mut window);
+    assert_eq!(window.tasks(), [use_work(None)], "nothing is lost");
+
+    window.done(Ok(""), holding("fire", "Games"));
+    window.harness.get_by_label("In use, with changes");
+    press(&mut window);
+    assert_eq!(window.tasks(), []);
+    window.click("Cancel");
+    assert_eq!(window.tasks(), []);
+    press(&mut window);
+    window.click("Save changes in Games first");
+    assert_eq!(window.tasks(), [use_work(Some("Games"))]);
+    assert!(window.harness.query_by_label("Cancel").is_none());
+}
+
+#[test]
+fn a_new_profile_needs_its_own_name() {
+    let mut taken = snapshot("waves");
+    taken.profiles = vec![Profile {
+        name: "Games".into(),
+        saved: Err("damaged".into()),
+    }];
+    let mut window = Window::open(taken);
+    window.click("Profiles");
+    window.harness.get_by_label("Damaged");
+    let name = window.harness.get_by_role(eframe::egui::Role::TextInput);
+    name.type_text("Games");
+    window.harness.run();
+    window.click("Save profile");
+    assert_eq!(window.tasks(), []);
+    let name = window.harness.get_by_role(eframe::egui::Role::TextInput);
+    name.click();
+    window.harness.run();
+    let name = window.harness.get_by_role(eframe::egui::Role::TextInput);
+    name.type_text(" Work"); // The double click selected the old name.
+    window.harness.run();
+    window.click("Save profile");
+    assert_eq!(window.tasks(), [Task::SaveProfile("Work".into())]);
 }
 
 #[test]

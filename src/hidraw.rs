@@ -12,6 +12,9 @@ use rustix::io::Errno;
 
 use crate::protocol::{FRAME_LEN, SCREEN_PACKET_LEN, is_response};
 
+/// How long to wait for another program. A live preview uses the keyboard for moments only.
+const LOCK_WAIT: Duration = Duration::from_secs(1);
+
 const KEYBOARD: (u16, u16) = (0x0C45, 0x880D);
 const RECEIVER: (u16, u16) = (0x0C45, 0xFEFA);
 
@@ -156,19 +159,38 @@ fn inspect_descriptor(mut bytes: &[u8]) -> (Option<u16>, usize) {
 /// Opens `interface` for this program alone. Changes read a whole table and write it back,
 /// so two programs at once would undo each other's changes.
 pub fn open(interface: &Interface) -> io::Result<File> {
-    let file = OpenOptions::new()
+    let file = open_shared(interface)?;
+    let deadline = Instant::now() + LOCK_WAIT;
+    loop {
+        match file.try_lock() {
+            Ok(()) => return Ok(file),
+            Err(TryLockError::WouldBlock) if Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            Err(TryLockError::WouldBlock) => {
+                return Err(io::Error::new(
+                    io::ErrorKind::ResourceBusy,
+                    "another ak820 command is using the keyboard; wait for it or stop it",
+                ));
+            }
+            Err(TryLockError::Error(error)) => return Err(error),
+        }
+    }
+}
+
+/// Opens an interface without reserving it. The caller must lock the file to use it.
+pub fn open_shared(interface: &Interface) -> io::Result<File> {
+    OpenOptions::new()
         .read(true)
         .write(true)
         .custom_flags(rustix::fs::OFlags::NONBLOCK.bits() as i32)
-        .open(&interface.node)?;
-    match file.try_lock() {
-        Ok(()) => Ok(file),
-        Err(TryLockError::WouldBlock) => Err(io::Error::new(
-            io::ErrorKind::ResourceBusy,
-            "another ak820 command is using the keyboard; wait for it or stop it",
-        )),
-        Err(TryLockError::Error(error)) => Err(error),
-    }
+        .open(&interface.node)
+}
+
+/// Throws away reports that arrived earlier, such as answers to other programs.
+pub fn discard_waiting(device: impl AsFd) {
+    let mut buffer = [0; FRAME_LEN];
+    while matches!(rustix::io::read(&device, &mut buffer), Ok(1..)) {}
 }
 
 /// Sends `frame` exactly once and waits for a response to command `expected`.

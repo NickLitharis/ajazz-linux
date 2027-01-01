@@ -6,7 +6,7 @@ use ak820::lighting::{Change, Color, EFFECTS, Lighting};
 use ak820::session::Snapshot;
 use eframe::egui::{Color32, Grid, Slider, Ui, ecolor::Hsva};
 
-use crate::app::App;
+use crate::app::{App, Busy};
 use crate::keyboard_view::{self, Look};
 use crate::text::pretty;
 use crate::worker::Task;
@@ -22,7 +22,12 @@ const SWATCHES: [(&str, [u8; 3]); 8] = [
     ("White", [255, 255, 255]),
 ];
 
+/// Effects that show nothing until a key is pressed.
+const WAITING: [&str; 4] = ["point-on", "fire", "two-birds", "ripples"];
+
 pub struct LightingTab {
+    /// The color each light has now, by position, if the keyboard told it.
+    pub live: Option<Vec<[u8; 3]>>,
     brush: [u8; 3],
     /// Keys touched since the mouse button went down.
     painted: Vec<usize>,
@@ -33,6 +38,7 @@ pub struct LightingTab {
 impl Default for LightingTab {
     fn default() -> Self {
         Self {
+            live: None,
             brush: [0, 255, 0],
             painted: Vec::new(),
             music_rainbow: true,
@@ -44,21 +50,36 @@ impl Default for LightingTab {
 impl App {
     pub fn lighting_tab(&mut self, ui: &mut Ui, snapshot: &mut Snapshot) {
         let custom = snapshot.stored.lighting.shows_key_colors();
+        let music = self.busy == Some(Busy::Music);
+        // Own colors stand still, and painting shows here before the keyboard has it.
+        let moving = music || (!custom && snapshot.stored.lighting.effect().is_some());
+        let live = self.lighting.live.as_deref().filter(|_| moving);
         let touched = keyboard_view::show(ui, |name, middle| Look {
-            light: light(snapshot, name, middle),
+            light: match live {
+                Some(lights) => position(name).and_then(|at| visible(lights[at])),
+                None => still(snapshot, name, middle),
+            },
             ..Look::default()
         });
+        // Looking all the time in the background could keep a wireless keyboard awake.
+        let watched = snapshot.link == Link::Cable || ui.input(|input| input.focused);
+        if moving && !music && watched {
+            self.worker.look_at_lights();
+        }
         ui.add_space(8.0);
+        let effect = snapshot.stored.lighting.effect();
+        if !music && effect.is_some_and(|effect| WAITING.contains(&effect.name)) {
+            ui.label("This effect stays dark until you press keys on your keyboard.");
+            ui.add_space(8.0);
+        }
 
-        if custom && let Some(name) = touched.pressed.or(touched.clicked) {
-            let position = keys::lights().find_map(|(n, p)| (n == name).then_some(p));
-            if let Some(position) = position
-                && !self.lighting.painted.contains(&position)
-            {
-                self.lighting.painted.push(position);
-                let light = &mut snapshot.stored.key_colors[position * 4 + 1..][..3];
-                light.copy_from_slice(&self.lighting.brush);
-            }
+        if custom
+            && let Some(position) = touched.pressed.or(touched.clicked).and_then(position)
+            && !self.lighting.painted.contains(&position)
+        {
+            self.lighting.painted.push(position);
+            let light = &mut snapshot.stored.key_colors[position * 4 + 1..][..3];
+            light.copy_from_slice(&self.lighting.brush);
         }
         let released = !ui.input(|input| input.pointer.primary_down());
         if released && !self.lighting.painted.is_empty() {
@@ -257,21 +278,25 @@ impl App {
     }
 }
 
-/// Roughly how a key is lit. Moving effects are shown standing still.
-fn light(snapshot: &Snapshot, name: &str, middle: f32) -> Option<Color32> {
+/// Where a key's light is.
+fn position(name: &str) -> Option<usize> {
+    keys::lights().find_map(|(n, position)| (n == name).then_some(position))
+}
+
+fn visible([red, green, blue]: [u8; 3]) -> Option<Color32> {
+    (red | green | blue != 0).then(|| Color32::from_rgb(red, green, blue))
+}
+
+/// Roughly how a key is lit, for when the keyboard did not tell.
+fn still(snapshot: &Snapshot, name: &str, middle: f32) -> Option<Color32> {
     let lighting = &snapshot.stored.lighting;
     let effect = lighting.effect()?;
-    let [red, green, blue] = if lighting.shows_key_colors() {
-        let position = keys::lights().find_map(|(n, p)| (n == name).then_some(p))?;
-        let colors = snapshot.stored.key_colors.as_chunks::<4>().0;
-        match colors[position] {
-            [_, 0, 0, 0] => return None,
-            [_, rgb @ ..] => rgb,
-        }
+    visible(if lighting.shows_key_colors() {
+        let [_, rgb @ ..] = snapshot.stored.key_colors.as_chunks::<4>().0[position(name)?];
+        rgb
     } else if effect.color && !lighting.is_rainbow() {
         lighting.color()
     } else {
         Hsva::new(middle * 0.85, 0.85, 0.95, 1.0).to_srgb()
-    };
-    Some(Color32::from_rgb(red, green, blue))
+    })
 }

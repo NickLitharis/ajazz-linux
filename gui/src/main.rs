@@ -5,6 +5,7 @@ mod keyboard_view;
 mod keys_tab;
 mod lighting_tab;
 mod macros_tab;
+mod profiles_tab;
 mod screen_tab;
 mod settings_tab;
 mod steps;

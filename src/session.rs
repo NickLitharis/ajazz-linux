@@ -1,6 +1,6 @@
 //! Whole operations on the connected keyboard, for the command line and the window app.
 
-use std::fs::{self, File};
+use std::fs::{self, File, TryLockError};
 use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};
 use std::process::{ChildStdout, Command, Stdio};
@@ -11,6 +11,7 @@ use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use crate::hidraw::{self, Interface, Link};
 use crate::keyboard::{self, Backup, Keyboard};
 use crate::music;
+use crate::profiles::{self, Profile};
 use crate::protocol::{DeviceInfo, Write};
 
 /// Everything there is to know about the connected keyboard.
@@ -24,6 +25,22 @@ pub struct Snapshot {
     pub default_fn_keys: Vec<u8>,
     /// The backup left behind by a macro change that did not finish.
     pub unfinished: Option<PathBuf>,
+    pub profiles: Vec<Profile>,
+    /// The name of the profile that was saved or used last.
+    pub profile: Option<String>,
+}
+
+impl Snapshot {
+    /// Whether the keyboard holds exactly what `profile` does.
+    pub fn holds(&self, profile: &Profile) -> bool {
+        let saved = profile.saved.as_ref();
+        !self.macros_damaged && saved.is_ok_and(|saved| *saved == self.stored)
+    }
+
+    pub fn current_profile(&self) -> Option<&Profile> {
+        let name = self.profile.as_ref()?;
+        self.profiles.iter().find(|profile| profile.name == *name)
+    }
 }
 
 pub fn interfaces() -> Result<Vec<Interface>, String> {
@@ -57,27 +74,39 @@ pub fn load() -> Result<Snapshot, String> {
         macros_damaged,
         default_fn_keys: keyboard.default_fn_keys().map_err(|e| e.to_string())?,
         unfinished: rescue_file().ok().filter(|path| path.exists()),
+        profiles: profiles::list().unwrap_or_default(),
+        profile: profiles::current(),
     })
 }
 
 /// Where a backup is kept while macros are being changed.
 fn rescue_file() -> Result<PathBuf, String> {
-    let state = match std::env::var_os("XDG_STATE_HOME").map(PathBuf::from) {
+    user_folder("XDG_STATE_HOME", ".local/state").map(|path| path.join("before-macro-change.txt"))
+}
+
+/// Our folder in the one `variable` names, or else in `default` in the home folder.
+pub(crate) fn user_folder(variable: &str, default: &str) -> Result<PathBuf, String> {
+    let parent = match std::env::var_os(variable).map(PathBuf::from) {
         Some(path) if path.is_absolute() => path,
         _ => std::env::home_dir()
             .ok_or("cannot find your home folder")?
-            .join(".local/state"),
+            .join(default),
     };
-    Ok(state.join("ak820/before-macro-change.txt"))
+    Ok(parent.join("ak820"))
+}
+
+pub(crate) fn create_parent(path: &Path) -> Result<(), String> {
+    match path.parent() {
+        Some(folder) => fs::create_dir_all(folder)
+            .map_err(|e| format!("cannot create {}: {e}", folder.display())),
+        None => Ok(()),
+    }
 }
 
 /// Stores a macro, or deletes it if `new` is `None`.
 pub fn set_macro(slot: usize, new: Option<Vec<u8>>) -> Result<(), String> {
     let rescue = rescue_file()?;
-    if let Some(folder) = rescue.parent() {
-        fs::create_dir_all(folder)
-            .map_err(|e| format!("cannot create {}: {e}", folder.display()))?;
-    }
+    create_parent(&rescue)?;
     open()?
         .set_macro(slot, new, &rescue)
         .map_err(|e| e.to_string())
@@ -193,8 +222,46 @@ pub fn send_picture(data: &[u8], progress: impl FnMut(u16, u16)) -> Result<(), S
         .map_err(|e| format!("{e}\nThe picture is incomplete. Send it again."))
 }
 
-/// Shows the computer's sound on the keys until `stop` is set.
-pub fn play_music(color: Option<[u8; 3]>, stop: &AtomicBool) -> Result<(), String> {
+/// Reads the colors that the keys have right now, without getting in the way of changes.
+pub struct Preview {
+    keyboard: Keyboard<File>,
+    link: Link,
+}
+
+impl Preview {
+    pub fn open() -> Result<Self, String> {
+        let found = interfaces()?;
+        let control = hidraw::control(&found)?;
+        let device = hidraw::open_shared(control)
+            .map_err(|e| format!("cannot open {}: {e}", control.node.display()))?;
+        Ok(Self {
+            keyboard: Keyboard(device),
+            link: control.link,
+        })
+    }
+
+    /// The color of each light by position, or `None` while something else uses the keyboard.
+    pub fn lights(&self) -> Result<Option<Vec<[u8; 3]>>, String> {
+        let device = &self.keyboard.0;
+        match device.try_lock() {
+            Ok(()) => {}
+            Err(TryLockError::WouldBlock) => return Ok(None),
+            Err(TryLockError::Error(e)) => return Err(e.to_string()),
+        }
+        hidraw::discard_waiting(device);
+        let lights = self.keyboard.lights(self.link);
+        device.unlock().map_err(|e| e.to_string())?;
+        lights.map(Some).map_err(|e| e.to_string())
+    }
+}
+
+/// Shows the computer's sound on the keys until `stop` is set. Calls `shown` with the color
+/// of each light by position.
+pub fn play_music(
+    color: Option<[u8; 3]>,
+    stop: &AtomicBool,
+    shown: impl FnMut(Vec<[u8; 3]>),
+) -> Result<(), String> {
     let found = interfaces()?;
     let control = hidraw::control(&found)?;
     // The receiver needs a different command, which is not supported yet.
@@ -210,7 +277,7 @@ pub fn play_music(color: Option<[u8; 3]>, stop: &AtomicBool) -> Result<(), Strin
         .spawn()
         .map_err(|e| format!("cannot run parec (package pulseaudio-utils): {e}"))?;
     let sound = recorder.stdout.take().expect("stdout is piped");
-    let result = show_sound(&keyboard, sound, color, stop);
+    let result = show_sound(&keyboard, sound, color, stop, shown);
     // Fails only if it has already stopped.
     let _ = recorder.kill();
     let _ = recorder.wait();
@@ -222,6 +289,7 @@ fn show_sound(
     mut sound: ChildStdout,
     color: Option<[u8; 3]>,
     stop: &AtomicBool,
+    mut shown: impl FnMut(Vec<[u8; 3]>),
 ) -> Result<(), String> {
     let mut visualizer = music::Visualizer::new(color);
     let mut bytes = vec![0; music::HOP * 4];
@@ -249,9 +317,13 @@ fn show_sound(
         filled = 0;
         let (samples, _) = bytes.as_chunks::<4>();
         let samples: Vec<f32> = samples.iter().map(|b| f32::from_le_bytes(*b)).collect();
-        keyboard
-            .show_lights(&visualizer.update(&samples))
-            .map_err(|e| e.to_string())?;
+        let lights = visualizer.update(&samples);
+        keyboard.show_lights(&lights).map_err(|e| e.to_string())?;
+        let mut colors = vec![[0; 3]; keyboard::LIGHTS];
+        for &[position, ref rgb @ ..] in lights.as_chunks::<4>().0 {
+            colors[usize::from(position)] = *rgb;
+        }
+        shown(colors);
     }
     Ok(())
 }

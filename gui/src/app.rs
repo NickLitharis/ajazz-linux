@@ -13,6 +13,7 @@ use eframe::egui::{
 use crate::keys_tab::KeysTab;
 use crate::lighting_tab::LightingTab;
 use crate::macros_tab::MacrosTab;
+use crate::profiles_tab::ProfilesTab;
 use crate::screen_tab::ScreenTab;
 use crate::text::sentence;
 use crate::worker::{Event, Purpose, Task, Worker};
@@ -23,20 +24,22 @@ pub enum Tab {
     Keys,
     Macros,
     Screen,
+    Profiles,
     Settings,
 }
 
-const TABS: [(Tab, &str); 5] = [
+const TABS: [(Tab, &str); 6] = [
     (Tab::Lighting, "Lighting"),
     (Tab::Keys, "Keys"),
     (Tab::Macros, "Macros"),
     (Tab::Screen, "Screen"),
+    (Tab::Profiles, "Profiles"),
     (Tab::Settings, "Settings"),
 ];
 
 /// A task during which nothing else can be changed.
 #[derive(Debug, Clone, Copy, PartialEq)]
-enum Busy {
+pub enum Busy {
     Music,
     /// The part that has been sent.
     Picture(f32),
@@ -48,7 +51,7 @@ pub struct App {
     snapshot: Result<Box<Snapshot>, String>,
     /// Tasks that have not ended.
     pending: usize,
-    busy: Option<Busy>,
+    pub busy: Option<Busy>,
     pub message: Option<Result<String, String>>,
     pub tab: Tab,
     /// Lighting changes that wait for the mouse button to be released.
@@ -61,6 +64,7 @@ pub struct App {
     pub keys: KeysTab,
     pub macros: MacrosTab,
     pub screen: ScreenTab,
+    pub profiles: ProfilesTab,
 }
 
 impl App {
@@ -79,6 +83,7 @@ impl App {
             keys: KeysTab::default(),
             macros: MacrosTab::default(),
             screen: ScreenTab::default(),
+            profiles: ProfilesTab::default(),
         };
         app.send(Task::Reload);
         app
@@ -123,6 +128,7 @@ impl App {
             }
             Event::Replugged if self.pending == 0 => self.send(Task::Reload),
             Event::Replugged => {}
+            Event::Lights(lights) => self.lighting.live = lights,
             Event::Progress(part) => self.busy = Some(Busy::Picture(part)),
             Event::Chosen(Purpose::SaveBackup, path) => self.send(Task::Backup(path)),
             Event::Chosen(Purpose::Restore, path) => self.restoring = Some(path),
@@ -326,6 +332,7 @@ impl eframe::App for App {
                                 Tab::Keys => self.keys_tab(ui, snapshot),
                                 Tab::Macros => self.macros_tab(ui, snapshot),
                                 Tab::Screen => self.screen_tab(ui, snapshot),
+                                Tab::Profiles => self.profiles_tab(ui, snapshot),
                                 Tab::Settings => self.settings_tab(ui, snapshot),
                             }
                         });
@@ -336,6 +343,7 @@ impl eframe::App for App {
         });
         self.confirm_restore(ui);
         self.confirm_close(ui);
+        self.confirm_profile(ui);
         // Dragging a slider or a color makes many changes; only the last one is sent.
         if self.unsent != Change::default() && !ui.input(|input| input.pointer.any_down()) {
             let change = std::mem::take(&mut self.unsent);

@@ -3,21 +3,25 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, SyncSender, channel, sync_channel};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use ak820::keys::{Entry, Key};
 use ak820::lighting::Change;
-use ak820::screen;
-use ak820::session::{self, Snapshot};
+use ak820::session::{self, Preview, Snapshot};
 use ak820::settings::Setting;
+use ak820::{profiles, screen};
 use eframe::egui::Context;
 
 /// How often to look whether the keyboard was plugged in or out.
 const LOOK: Duration = Duration::from_secs(2);
 /// What the system takes to let the user open a keyboard that was just plugged in.
 const SETTLE: Duration = Duration::from_millis(500);
+/// The least time between two looks at the lights.
+const FRAME: Duration = Duration::from_millis(33);
+/// How long to leave the lights alone after they could not be read.
+const RETRY: Duration = Duration::from_secs(2);
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Task {
@@ -33,6 +37,13 @@ pub enum Task {
     SetClock,
     Backup(PathBuf),
     Restore(PathBuf),
+    SaveProfile(String),
+    /// Saves the keyboard as the profile `keep` first, if there is one.
+    UseProfile {
+        name: String,
+        keep: Option<String>,
+    },
+    DeleteProfile(String),
     SendPicture(Arc<[u8]>),
 }
 
@@ -49,6 +60,8 @@ pub enum Event {
     Done(Result<String, String>, Result<Box<Snapshot>, String>),
     /// The keyboard was plugged in or out.
     Replugged,
+    /// The color each light has now, by position, unless that is unknown.
+    Lights(Option<Vec<[u8; 3]>>),
     /// The part of the picture that has been sent, from 0 to 1.
     Progress(f32),
     Chosen(Purpose, PathBuf),
@@ -62,6 +75,8 @@ pub struct Worker {
     report: Reporter,
     stop_music: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
+    /// Wakes the thread that looks at the lights.
+    look: SyncSender<()>,
 }
 
 #[derive(Clone)]
@@ -81,6 +96,11 @@ impl Reporter {
 impl Worker {
     pub fn start(ctx: Context) -> Self {
         let (mut worker, tasks) = Self::idle(ctx);
+        let (look, looks) = sync_channel(1);
+        worker.look = look;
+        let lights = worker.report.clone();
+        // Not waited for when the window closes, because it only reads.
+        std::thread::spawn(move || watch_lights(&looks, &lights));
         let (report, stop) = (worker.report.clone(), worker.stop_music.clone());
         worker.thread = Some(std::thread::spawn(move || {
             let mut link = None;
@@ -119,6 +139,7 @@ impl Worker {
             },
             stop_music: Arc::default(),
             thread: None,
+            look: sync_channel(1).0,
         };
         (worker, tasks)
     }
@@ -138,6 +159,12 @@ impl Worker {
             // The thread only ends when this sender is gone.
             let _ = tasks.send(task);
         }
+    }
+
+    /// Asks for one `Event::Lights`.
+    pub fn look_at_lights(&self) {
+        // Fails if that was already asked.
+        let _ = self.look.try_send(());
     }
 
     pub fn stop_music(&self) {
@@ -193,6 +220,36 @@ impl Drop for Worker {
     }
 }
 
+/// Reads the lights each time the window asks, so that nothing is read while it is hidden.
+fn watch_lights(looks: &Receiver<()>, report: &Reporter) {
+    let mut preview = None;
+    while looks.recv().is_ok() {
+        let start = Instant::now();
+        let lights = loop {
+            let opened = match preview.take() {
+                Some(opened) => Ok(opened),
+                None => Preview::open(),
+            };
+            match opened.and_then(|opened| Ok((opened.lights()?, opened))) {
+                Ok((Some(lights), opened)) => {
+                    preview = Some(opened);
+                    break Some(lights);
+                }
+                Ok((None, opened)) => {
+                    preview = Some(opened);
+                    std::thread::sleep(FRAME);
+                }
+                Err(_) => break None,
+            }
+        };
+        if lights.is_none() {
+            std::thread::sleep(RETRY);
+        }
+        report.send(Event::Lights(lights));
+        std::thread::sleep(FRAME.saturating_sub(start.elapsed()));
+    }
+}
+
 /// Returns what to tell the user, which is empty if the window already shows it.
 fn run(task: Task, report: &Reporter, stop_music: &AtomicBool) -> Result<String, String> {
     let text = |e: std::io::Error| e.to_string();
@@ -214,7 +271,9 @@ fn run(task: Task, report: &Reporter, stop_music: &AtomicBool) -> Result<String,
             ""
         }
         Task::Music(color) => {
-            session::play_music(color, stop_music)?;
+            session::play_music(color, stop_music, |lights| {
+                report.send(Event::Lights(Some(lights)));
+            })?;
             ""
         }
         Task::Remap(key, new) => {
@@ -254,6 +313,21 @@ fn run(task: Task, report: &Reporter, stop_music: &AtomicBool) -> Result<String,
             true => "The keyboard already matches the backup",
             false => "Backup restored",
         },
+        Task::SaveProfile(name) => {
+            profiles::save(&name)?;
+            return Ok(format!("Saved {name}"));
+        }
+        Task::UseProfile { name, keep } => {
+            if let Some(keep) = keep {
+                profiles::save(&keep)?;
+            }
+            profiles::switch(&name)?;
+            return Ok(format!("Now using {name}"));
+        }
+        Task::DeleteProfile(name) => {
+            profiles::delete(&name)?;
+            return Ok(format!("Deleted {name}"));
+        }
         Task::SendPicture(data) => {
             session::send_picture(&data, |sent, count| {
                 report.send(Event::Progress(f32::from(sent) / f32::from(count)));

@@ -33,13 +33,17 @@ pub enum Write {
     FnKeys = 0x26,
 }
 
-/// Commands whose effect is not stored.
+/// Commands that carry data but store nothing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub enum Live {
     /// Shows colors on the keys for a moment.
     Lights = 0x32,
+    /// Asks for the colors that the keys have right now, through the cable.
+    ReadLights = 0x33,
     Clock = 0x34,
+    /// The same as `ReadLights`, but in another format, for the receiver.
+    ReadLightsWireless = 0x3B,
 }
 
 /// Builds a request for `len` bytes (at most [`CHUNK_LEN`]) at `address`.

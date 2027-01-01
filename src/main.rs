@@ -7,7 +7,7 @@ use std::sync::atomic::AtomicBool;
 use ak820::keys::{self, Key, Layer};
 use ak820::lighting::{self, Change, EFFECTS};
 use ak820::settings::Setting;
-use ak820::{macros, screen, session};
+use ak820::{macros, profiles, screen, session};
 
 const USAGE: &str = "\
 Usage: ak820 <command>
@@ -18,6 +18,16 @@ Usage: ak820 <command>
                   Screen images are not included.
   restore [--dry-run] <file>
                   Put back whatever differs from a backup.
+
+  profiles        Show your profiles. Each one holds settings, keys, lighting
+                  and macros, and is kept on this computer.
+  profile save <name>
+                  Save how the keyboard is now. Saving the profile in use
+                  again replaces it.
+  profile use [--lose-changes] <name>
+                  Switch to a profile.
+  profile delete <name>
+
   effects         List the lighting effects and the options each one has.
   light           Show the current lighting.
   light [effect | off] [--color <rrggbb | rainbow>] [--brightness <1-6>]
@@ -86,6 +96,11 @@ fn main() -> ExitCode {
         ["backup", path] => backup(path),
         ["restore", "--dry-run", path] => restore(path, true),
         ["restore", path] => restore(path, false),
+        ["profiles"] => list_profiles(),
+        ["profile", "save", name] => save_profile(name),
+        ["profile", "use", name] => use_profile(name, false),
+        ["profile", "use", "--lose-changes", name] => use_profile(name, true),
+        ["profile", "delete", name] => delete_profile(name),
         ["effects"] => {
             effects();
             Ok(())
@@ -319,7 +334,56 @@ fn set_screen(path: &str) -> Result<(), String> {
 fn music(color: Option<&str>) -> Result<(), String> {
     let color = color.map(lighting::parse_key_color).transpose()?;
     println!("showing music; press Ctrl+C to stop");
-    session::play_music(color, &AtomicBool::new(false))
+    session::play_music(color, &AtomicBool::new(false), |_| {})
+}
+
+fn list_profiles() -> Result<(), String> {
+    let profiles = profiles::list()?;
+    if profiles.is_empty() {
+        println!("no profiles; save one with: ak820 profile save <name>");
+        return Ok(());
+    }
+    let snapshot = session::load()?;
+    for profile in &profiles {
+        let in_use = snapshot.profile.as_ref() == Some(&profile.name);
+        let note = match (&profile.saved, in_use) {
+            (Err(problem), _) => format!("  damaged: {problem}"),
+            (Ok(_), false) => String::new(),
+            (Ok(_), true) if snapshot.holds(profile) => "  in use".into(),
+            (Ok(_), true) => "  in use, with changes".into(),
+        };
+        println!("{}{note}", profile.name);
+    }
+    Ok(())
+}
+
+fn save_profile(name: &str) -> Result<(), String> {
+    profiles::save(name)?;
+    println!("saved {name}");
+    Ok(())
+}
+
+fn use_profile(name: &str, lose_changes: bool) -> Result<(), String> {
+    if !lose_changes {
+        let snapshot = session::load()?;
+        let exists = snapshot.profiles.iter().any(|p| p.name == name);
+        if exists && !snapshot.profiles.iter().any(|p| snapshot.holds(p)) {
+            return Err(
+                "what the keyboard holds now is not saved in a profile\nSave it first with: \
+                 ak820 profile save <name>\nOr lose it: ak820 profile use --lose-changes <name>"
+                    .into(),
+            );
+        }
+    }
+    profiles::switch(name)?;
+    println!("now using {name}");
+    Ok(())
+}
+
+fn delete_profile(name: &str) -> Result<(), String> {
+    profiles::delete(name)?;
+    println!("deleted {name}");
+    Ok(())
 }
 
 fn settings() -> Result<(), String> {
