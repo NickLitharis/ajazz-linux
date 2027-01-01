@@ -2,6 +2,8 @@
 
 mod app;
 mod color_picker;
+mod effect_tile;
+mod icons;
 mod keyboard_view;
 mod keys_tab;
 mod lighting_tab;
@@ -24,8 +26,8 @@ fn main() -> eframe::Result {
         viewport: egui::ViewportBuilder::default()
             .with_app_id("ak820")
             .with_icon(icon.expect("the icon is a valid PNG"))
-            .with_inner_size([960.0, 740.0])
-            .with_min_inner_size([820.0, 680.0]),
+            .with_inner_size([1180.0, 820.0])
+            .with_min_inner_size([940.0, 640.0]),
         ..Default::default()
     };
     eframe::run_native(

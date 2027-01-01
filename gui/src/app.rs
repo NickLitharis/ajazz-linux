@@ -1,4 +1,4 @@
-//! The window: tabs, connection, messages, and the state they share.
+//! The window: the menu at the side, messages, and the state the pages share.
 
 use std::path::PathBuf;
 
@@ -6,16 +6,20 @@ use ak820::hidraw::Link;
 use ak820::lighting::Change;
 use ak820::session::Snapshot;
 use eframe::egui::{
-    self, Align, CentralPanel, Id, Layout, Modal, Panel, ProgressBar, RichText, ScrollArea, Ui,
-    ViewportCommand,
+    self, Align, Button, CentralPanel, FontId, Frame, Id, Layout, Margin, Modal, Panel, Popup,
+    ProgressBar, RectAlign, Role, ScrollArea, Sense, Shape, Stroke, StrokeKind, Ui,
+    ViewportCommand, WidgetInfo, vec2,
 };
 
+use crate::icons;
+use crate::keyboard_view::{self, Look};
 use crate::keys_tab::KeysTab;
 use crate::lighting_tab::LightingTab;
 use crate::macros_tab::MacrosTab;
 use crate::profiles_tab::ProfilesTab;
 use crate::screen_tab::ScreenTab;
 use crate::text::sentence;
+use crate::theme::{self, hint, primary};
 use crate::worker::{Event, Purpose, Task, Worker};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -145,29 +149,110 @@ impl App {
         }
     }
 
-    fn top_bar(&mut self, ui: &mut Ui) {
-        ui.horizontal(|ui| {
-            for (tab, name) in TABS {
-                let text = RichText::new(name).size(16.0);
-                ui.selectable_value(&mut self.tab, tab, text);
+    fn side(&mut self, ui: &mut Ui, snapshot: &Result<Box<Snapshot>, String>) {
+        ui.heading("AK820 Pro");
+        let idle = self.pending == 0;
+        hint(
+            ui,
+            match snapshot {
+                Err(_) if idle => "Not connected".into(),
+                Err(_) => "Connecting".to_owned(),
+                Ok(snapshot) => match (snapshot.link, snapshot.info.battery_level) {
+                    (Link::Cable, _) => "Connected by cable".into(),
+                    (Link::Receiver, 0) => "Connected wirelessly".into(),
+                    (Link::Receiver, level) => format!("Wireless, battery {level}%"),
+                },
+            },
+        );
+        ui.add_space(12.0);
+        for (tab, name) in TABS {
+            self.menu_entry(ui, tab, name);
+        }
+        ui.with_layout(Layout::bottom_up(Align::Center), |ui| {
+            let full = vec2(ui.available_width(), 0.0);
+            let reload = Button::new("Reload").min_size(full);
+            let reload = ui.add_enabled(idle, reload);
+            if reload.on_hover_text("Read the keyboard again").clicked() {
+                self.send(Task::Reload);
             }
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let idle = self.pending == 0;
-                if ui.add_enabled(idle, egui::Button::new("Reload")).clicked() {
-                    self.send(Task::Reload);
+            // The Profiles page has all of this already.
+            if let Ok(snapshot) = snapshot
+                && self.tab != Tab::Profiles
+            {
+                ui.add_enabled_ui(self.busy.is_none(), |ui| self.profile(ui, snapshot));
+            }
+        });
+    }
+
+    fn menu_entry(&mut self, ui: &mut Ui, tab: Tab, name: &str) {
+        let size = vec2(ui.available_width(), 40.0);
+        let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+        let chosen = self.tab == tab;
+        response.widget_info(|| WidgetInfo::selected(Role::Button, true, chosen, name));
+        if response.clicked() {
+            self.tab = tab;
+        }
+        let (fill, color, font) = if chosen {
+            (theme::LAVENDER, theme::INK, theme::strong(14.5))
+        } else if response.hovered() {
+            let color = ui.visuals().text_color();
+            (theme::CONTROL, color, FontId::proportional(14.5))
+        } else {
+            (theme::PANEL, theme::MUTED, FontId::proportional(14.5))
+        };
+        let painter = ui.painter();
+        painter.rect_filled(rect, 10.0, fill);
+        if response.has_focus() {
+            let stroke = Stroke::new(2.0, ui.visuals().text_color());
+            painter.rect_stroke(rect, 10.0, stroke, StrokeKind::Inside);
+        }
+        let middle = rect.left_center();
+        icons::draw(painter, middle + vec2(22.0, 0.0), tab, color);
+        let at = middle + vec2(44.0, 0.0);
+        painter.text(at, egui::Align2::LEFT_CENTER, name, font, color);
+    }
+
+    /// Switches between profiles on any page. Drawn from the bottom up.
+    fn profile(&mut self, ui: &mut Ui, snapshot: &Snapshot) {
+        let full = vec2(ui.available_width(), 0.0);
+        let save = Button::new("Save profile").min_size(full);
+        if ui.add(save).clicked() {
+            self.ask_to_save();
+        }
+        if snapshot.profiles.is_empty() {
+            return;
+        }
+        let current = snapshot.current_profile();
+        let name = current.map_or("Choose a profile", |current| &current.name);
+        let button = ui.add(Button::new(name).truncate().min_size(full));
+        let menu = Popup::menu(&button).align(RectAlign::TOP_START);
+        menu.width(button.rect.width()).show(|ui| {
+            let list = ScrollArea::vertical().max_height(360.0);
+            list.auto_shrink([false, true]).show(ui, |ui| {
+                ui.spacing_mut().button_padding = vec2(10.0, 6.0);
+                for profile in &snapshot.profiles {
+                    let in_use = current.is_some_and(|current| current.name == profile.name);
+                    let entry = Button::selectable(in_use, &*profile.name).truncate();
+                    let usable = profile.saved.is_ok();
+                    if ui.add_enabled(usable, entry).clicked() && !in_use {
+                        self.ask_to_use(&profile.name, snapshot);
+                    }
                 }
-                match &self.snapshot {
-                    Err(_) => ui.label(if idle { "Not connected" } else { "Connecting" }),
-                    Ok(snapshot) => ui.label(match (snapshot.link, snapshot.info.battery_level) {
-                        (Link::Cable, _) => "Connected by cable".into(),
-                        (Link::Receiver, 0) => "Connected wirelessly".into(),
-                        (Link::Receiver, level) => {
-                            format!("Connected wirelessly, battery {level}%")
-                        }
-                    }),
-                };
             });
         });
+        let arrow = button.rect.right_center() - vec2(14.0, 0.0);
+        let points = [vec2(-4.0, -2.0), vec2(4.0, -2.0), vec2(0.0, 3.0)].map(|at| arrow + at);
+        let color = ui.visuals().text_color();
+        let arrow = Shape::convex_polygon(points.into(), color, Stroke::NONE);
+        ui.painter().add(arrow);
+        let changed = current.is_some_and(|current| !snapshot.holds(current));
+        hint(
+            ui,
+            match changed {
+                true => "Profile (changed)",
+                false => "Profile",
+            },
+        );
     }
 
     fn bottom_bar(&mut self, ui: &mut Ui) {
@@ -235,7 +320,7 @@ impl App {
                  was saved. Anything you changed since then is lost.",
             );
             ui.horizontal(|ui| {
-                if ui.button("Restore backup").clicked() {
+                if ui.add(primary("Restore backup")).clicked() {
                     self.send(Task::Restore(path));
                     ui.close();
                 }
@@ -258,7 +343,7 @@ impl App {
             ui.heading("Close without saving?");
             ui.label("You have macros that are not saved on the keyboard. Closing loses them.");
             ui.horizontal(|ui| {
-                if ui.button("Keep editing").clicked() {
+                if ui.add(primary("Keep editing")).clicked() {
                     self.macros.open_unsaved();
                     self.tab = Tab::Macros;
                     ui.close();
@@ -276,16 +361,25 @@ impl App {
     }
 
     fn disconnected(&mut self, ui: &mut Ui, problem: &str) {
-        ui.add_space(40.0);
+        ui.scope(|ui| {
+            ui.disable();
+            ui.set_opacity(0.3);
+            keyboard_view::show(ui, |_, _| Look::default());
+        });
+        ui.add_space(24.0);
         ui.vertical_centered(|ui| {
             if self.pending > 0 {
-                ui.label("Reading the keyboard");
+                ui.heading("Reading the keyboard");
                 return;
             }
             ui.heading("Cannot reach the keyboard");
             ui.label(sentence(problem));
-            ui.label("This window connects by itself when you plug the keyboard in.");
-            if ui.button("Try again").clicked() {
+            hint(
+                ui,
+                "This window connects by itself when you plug the keyboard in.",
+            );
+            ui.add_space(4.0);
+            if ui.add(primary("Try again")).clicked() {
                 self.send(Task::Reload);
             }
         });
@@ -307,24 +401,41 @@ impl eframe::App for App {
     }
 
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
-        Panel::top("tabs").show(ui, |ui| {
-            ui.add_space(6.0);
-            self.top_bar(ui);
-            ui.add_space(4.0);
+        // Taken out while the pages use it, because they also change the rest of `self`.
+        let mut taken = std::mem::replace(&mut self.snapshot, Err(String::new()));
+        let side = Frame::new().fill(theme::PANEL).inner_margin(16);
+        Panel::left("menu")
+            .frame(side)
+            .resizable(false)
+            .show_separator_line(false)
+            .exact_size(204.0)
+            .show(ui, |ui| self.side(ui, &taken));
+        let night = ui.visuals().panel_fill;
+        let messages = Frame::new().fill(night).inner_margin(Margin {
+            left: 24,
+            right: 24,
+            top: 4,
+            bottom: 8,
         });
-        Panel::bottom("messages").show(ui, |ui| {
-            ui.add_space(4.0);
-            self.bottom_bar(ui);
-            ui.add_space(4.0);
+        Panel::bottom("messages")
+            .frame(messages)
+            .show_separator_line(false)
+            .show(ui, |ui| self.bottom_bar(ui));
+        let page = Frame::new().fill(night).inner_margin(Margin {
+            left: 20,
+            right: 4,
+            top: 20,
+            bottom: 0,
         });
-        CentralPanel::default().show(ui, |ui| {
-            // Taken out while the tabs use it, because they also change the rest of `self`.
-            let mut taken = std::mem::replace(&mut self.snapshot, Err(String::new()));
-            match &mut taken {
+        CentralPanel::default()
+            .frame(page)
+            .show(ui, |ui| match &mut taken {
                 Err(problem) => self.disconnected(ui, problem),
                 Ok(snapshot) => {
                     let free = self.busy.is_none();
                     ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+                        // Room for the scroll bar.
+                        ui.set_max_width(ui.available_width() - 16.0);
                         ui.add_enabled_ui(free, |ui| {
                             self.damage_notice(ui, snapshot);
                             match self.tab {
@@ -338,9 +449,8 @@ impl eframe::App for App {
                         });
                     });
                 }
-            }
-            self.snapshot = taken;
-        });
+            });
+        self.snapshot = taken;
         self.confirm_restore(ui);
         self.confirm_close(ui);
         self.confirm_profile(ui);

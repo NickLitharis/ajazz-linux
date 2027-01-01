@@ -2,10 +2,11 @@
 
 use ak820::profiles::{self, Profile};
 use ak820::session::Snapshot;
-use eframe::egui::{Button, Grid, Id, Key, Modal, RichText, TextEdit, Ui};
+use eframe::egui::{Align, Id, Key, Layout, Modal, TextEdit, Ui};
 
 use crate::app::App;
 use crate::text::sentence;
+use crate::theme::{hint, panel, primary};
 use crate::worker::Task;
 
 #[derive(Default)]
@@ -38,7 +39,7 @@ impl ProfilesTab {
                     Ok(()) if taken => Some("You already have a profile with this name.".into()),
                     checked => checked.err().map(|problem| sentence(&problem)),
                 };
-                let save = ui.add_enabled(problem.is_none(), Button::new("Save profile"));
+                let save = ui.add_enabled(problem.is_none(), primary("Save profile"));
                 let enter = field.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter));
                 (save.clicked() || enter, problem)
             })
@@ -54,7 +55,7 @@ impl ProfilesTab {
 
 impl App {
     pub fn profiles_tab(&mut self, ui: &mut Ui, snapshot: &Snapshot) {
-        ui.add_space(8.0);
+        ui.heading("Switch between setups");
         ui.label(
             "A profile holds your keys, lighting, macros and settings, but not the picture on \
              the screen. Profiles are kept on this computer.",
@@ -62,55 +63,53 @@ impl App {
         ui.add_space(8.0);
         // The one in use, and whether the keyboard still holds the same.
         let current = snapshot.current_profile();
-        if !snapshot.profiles.is_empty() {
-            Grid::new("profiles")
-                .num_columns(3)
-                .spacing([24.0, 10.0])
-                .show(ui, |ui| {
-                    for profile in &snapshot.profiles {
-                        let name = &profile.name;
-                        let in_use = current.is_some_and(|current| current.name == *name);
-                        let same = snapshot.holds(profile);
-                        ui.label(RichText::new(name).strong());
-                        match &profile.saved {
-                            Err(problem) => {
-                                let color = ui.visuals().error_fg_color;
-                                ui.colored_label(color, "Damaged").on_hover_text(problem);
-                            }
-                            Ok(_) if in_use && same => {
-                                ui.label("In use");
-                            }
-                            Ok(_) if in_use => {
-                                ui.label("In use, with changes");
-                            }
-                            Ok(_) => {
-                                ui.label("");
-                            }
-                        }
-                        ui.horizontal(|ui| {
-                            let usable = profile.saved.is_ok() && !(in_use && same);
-                            let text = if in_use { "Undo changes" } else { "Use" };
-                            if usable && ui.button(text).clicked() {
-                                self.ask_to_use(name, snapshot);
-                            }
-                            if in_use && !same && ui.button("Save changes").clicked() {
-                                self.send(Task::SaveProfile(name.clone()));
-                            }
-                            if ui.button("Delete").clicked() {
-                                self.profiles.asking = Some(Question::Delete(name.clone()));
-                            }
-                        });
-                        ui.end_row();
-                    }
-                });
-            ui.add_space(8.0);
-            ui.separator();
+        for profile in &snapshot.profiles {
+            let in_use = current.is_some_and(|current| current.name == profile.name);
+            panel(ui, |ui| {
+                ui.horizontal(|ui| self.profile_row(ui, snapshot, profile, in_use));
+            });
         }
+        panel(ui, |ui| {
+            ui.label("Save how your keyboard is now as a new profile:");
+            if let Some(task) = self.profiles.new_profile(ui, &snapshot.profiles) {
+                self.send(task);
+            }
+        });
+    }
 
-        ui.label("Save how your keyboard is now as a new profile:");
-        if let Some(task) = self.profiles.new_profile(ui, &snapshot.profiles) {
-            self.send(task);
+    fn profile_row(&mut self, ui: &mut Ui, snapshot: &Snapshot, profile: &Profile, in_use: bool) {
+        let name = &profile.name;
+        let same = snapshot.holds(profile);
+        ui.heading(name);
+        match &profile.saved {
+            Err(problem) => {
+                let color = ui.visuals().error_fg_color;
+                ui.colored_label(color, "Damaged").on_hover_text(problem);
+            }
+            Ok(_) if in_use && same => {
+                hint(ui, "In use");
+            }
+            Ok(_) if in_use => {
+                hint(ui, "In use, with changes");
+            }
+            Ok(_) => {}
         }
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            if ui.button("Delete").clicked() {
+                self.profiles.asking = Some(Question::Delete(name.clone()));
+            }
+            let usable = profile.saved.is_ok() && !(in_use && same);
+            if usable && in_use {
+                if ui.button("Undo changes").clicked() {
+                    self.ask_to_use(name, snapshot);
+                }
+                if ui.add(primary("Save changes")).clicked() {
+                    self.send(Task::SaveProfile(name.clone()));
+                }
+            } else if usable && ui.add(primary("Use")).clicked() {
+                self.ask_to_use(name, snapshot);
+            }
+        });
     }
 
     /// Opens the window that `confirm_profile` shows.
@@ -119,7 +118,7 @@ impl App {
     }
 
     /// Uses a profile at once if nothing gets lost.
-    fn ask_to_use(&mut self, name: &str, snapshot: &Snapshot) {
+    pub fn ask_to_use(&mut self, name: &str, snapshot: &Snapshot) {
         if snapshot.profiles.iter().any(|p| snapshot.holds(p)) {
             self.send(Task::UseProfile {
                 name: name.into(),
@@ -176,7 +175,7 @@ impl App {
                     ui.horizontal(|ui| {
                         if let Some(changed) = changed
                             && ui
-                                .button(format!("Save changes in {changed} first"))
+                                .add(primary(&format!("Save changes in {changed} first")))
                                 .clicked()
                         {
                             task = switch(Some(changed.clone()));

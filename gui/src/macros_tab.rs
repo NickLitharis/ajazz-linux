@@ -4,13 +4,17 @@ use std::collections::BTreeMap;
 
 use ak820::macros::SLOTS;
 use ak820::session::Snapshot;
-use eframe::egui::{Button, DragValue, TextEdit, Ui};
+use eframe::egui::{Align, Button, DragValue, Layout, TextEdit, Ui, vec2};
 
 use crate::app::App;
 use crate::keys_tab::{modifier_buttons, picker};
 use crate::steps::{self, Step};
 use crate::text::{pretty, sentence};
+use crate::theme::{hint, panel, primary};
 use crate::worker::Task;
+
+/// The width of the list.
+const LIST: f32 = 210.0;
 
 #[derive(Default)]
 pub struct MacrosTab {
@@ -78,14 +82,30 @@ fn held(stored: &[(usize, Vec<u8>)], slot: usize) -> Option<&Vec<u8>> {
 impl App {
     pub fn macros_tab(&mut self, ui: &mut Ui, snapshot: &Snapshot) {
         let stored = &snapshot.stored.macros;
-        ui.add_space(8.0);
         if snapshot.macros_damaged || snapshot.unfinished.is_some() {
             ui.label("You can change macros again once they are repaired.");
             return;
         }
+        ui.heading("Let one key do a whole series");
+        ui.label("A macro types text or presses keys for you.");
+        ui.add_space(8.0);
+        ui.horizontal_top(|ui| {
+            let down = Layout::top_down(Align::Min);
+            ui.allocate_ui_with_layout(vec2(LIST, 0.0), down, |ui| {
+                panel(ui, |ui| self.macro_list(ui, stored));
+            });
+            ui.add_space(4.0);
+            let rest = vec2(ui.available_width(), 0.0);
+            ui.allocate_ui_with_layout(rest, down, |ui| {
+                panel(ui, |ui| self.macro_editor(ui, snapshot));
+            });
+        });
+    }
+
+    fn macro_list(&mut self, ui: &mut Ui, stored: &[(usize, Vec<u8>)]) {
         let held = |slot| held(stored, slot);
         let MacrosTab { open, drafts } = &mut self.macros;
-        ui.horizontal_wrapped(|ui| {
+        ui.with_layout(Layout::top_down_justified(Align::Min), |ui| {
             for slot in 0..SLOTS {
                 let saved = match (drafts.get(&slot), held(slot)) {
                     (None, None) => continue,
@@ -102,7 +122,12 @@ impl App {
             }
             let free = (0..SLOTS).find(|slot| held(*slot).is_none() && !drafts.contains_key(slot));
             if let Some(slot) = free
-                && ui.button("New macro").clicked()
+                && ui
+                    .add(match open {
+                        None => primary("New macro"),
+                        Some(_) => Button::new("New macro"),
+                    })
+                    .clicked()
             {
                 *open = Some(slot);
                 let draft = Draft {
@@ -113,9 +138,13 @@ impl App {
                 drafts.insert(slot, draft);
             }
         });
+    }
+
+    fn macro_editor(&mut self, ui: &mut Ui, snapshot: &Snapshot) {
+        let MacrosTab { open, drafts } = &mut self.macros;
         let opened = open.and_then(|slot| {
             let draft = drafts.remove(&slot).or_else(|| {
-                let data = held(slot)?;
+                let data = held(&snapshot.stored.macros, slot)?;
                 Some(Draft {
                     steps: steps::read(data),
                     stored: Some(data.clone()),
@@ -126,14 +155,14 @@ impl App {
         });
         let Some((slot, mut draft)) = opened else {
             *open = None;
-            ui.label("A macro types text or presses keys for you. Choose one, or make a new one.");
+            ui.label("Choose a macro at the left, or make a new one.");
             return;
         };
-        ui.add_space(8.0);
         ui.heading(format!("Macro {}", slot + 1));
         self.run_by(ui, snapshot, slot);
+        ui.add_space(8.0);
         edit_steps(ui, &mut draft);
-        ui.add_space(4.0);
+        ui.add_space(8.0);
         if self.macro_buttons(ui, snapshot, slot, &draft) {
             self.macros.drafts.insert(slot, draft);
         }
@@ -151,10 +180,13 @@ impl App {
                     .join(" + ")
             })
             .collect();
-        ui.label(match keys.is_empty() {
-            true => "No key runs this macro yet. Choose one in Keys after saving.".to_owned(),
-            false => format!("Runs when you press: {}", keys.join(", ")),
-        });
+        hint(
+            ui,
+            match keys.is_empty() {
+                true => "No key runs this macro yet. Choose one in Keys after saving.".to_owned(),
+                false => format!("Runs when you press: {}", keys.join(", ")),
+            },
+        );
     }
 
     /// Returns whether to keep the draft.
@@ -169,7 +201,7 @@ impl App {
         let mut keep = true;
         ui.horizontal(|ui| {
             let changed = new.as_ref().ok() != draft.stored.as_ref();
-            let save = Button::new("Save macro");
+            let save = primary("Save macro");
             if ui.add_enabled(new.is_ok() && changed, save).clicked() {
                 self.send(Task::SetMacro(slot, new.clone().ok()));
             }
@@ -192,8 +224,12 @@ impl App {
                 ui.label(sentence(problem));
             }
         });
-        ui.small("Anyone who uses the keyboard can read its macros, so leave out passwords.");
-        ui.small("Text only comes out right while your computer is set to an English (US) layout.");
+        ui.add_space(4.0);
+        hint(
+            ui,
+            "Anyone who uses the keyboard can read its macros, so leave out passwords.\n\
+             Text only comes out right while your computer is set to an English (US) layout.",
+        );
         keep
     }
 }
@@ -206,20 +242,22 @@ fn edit_steps(ui: &mut Ui, draft: &mut Draft) {
     for (index, step) in steps.iter_mut().enumerate() {
         ui.push_id(index, |ui| {
             ui.horizontal(|ui| {
-                if ui.button("Remove").clicked() {
-                    remove = Some(index);
-                }
-                let up = ui.add_enabled(index > 0, Button::new("Up"));
-                if up.clicked() {
-                    raise = Some(index);
-                }
-                let down = ui.add_enabled(index + 1 < count, Button::new("Down"));
-                if down.clicked() {
-                    raise = Some(index + 1);
-                }
-                ui.add_space(8.0);
                 edit_step(ui, index, step, focused == Some(index));
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if ui.button("Remove").clicked() {
+                        remove = Some(index);
+                    }
+                    let down = ui.add_enabled(index + 1 < count, Button::new("Down"));
+                    if down.clicked() {
+                        raise = Some(index + 1);
+                    }
+                    let up = ui.add_enabled(index > 0, Button::new("Up"));
+                    if up.clicked() {
+                        raise = Some(index);
+                    }
+                });
             });
+            ui.separator();
         });
     }
     if let Some(index) = raise {
@@ -228,7 +266,7 @@ fn edit_steps(ui: &mut Ui, draft: &mut Draft) {
     if let Some(index) = remove {
         steps.remove(index);
     }
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         ui.label("Add a step:");
         let new = [
             ("Type text", Step::Text(String::new())),
@@ -251,7 +289,7 @@ fn edit_step(ui: &mut Ui, index: usize, step: &mut Step, focus: bool) {
         Step::Text(text) => {
             let label = ui.label("Type");
             let field = ui
-                .add(TextEdit::singleline(text).desired_width(360.0))
+                .add(TextEdit::singleline(text).desired_width(300.0))
                 .labelled_by(label.id);
             if focus {
                 field.request_focus();

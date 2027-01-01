@@ -11,7 +11,7 @@ use crate::app::{App, Tab};
 use crate::keyboard_view::{self, Look};
 use crate::steps::MODIFIERS;
 use crate::text::{action, pretty};
-use crate::theme;
+use crate::theme::{choices, hint, panel, primary};
 use crate::worker::Task;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -199,7 +199,7 @@ fn full_name(key: Key) -> String {
 
 impl App {
     pub fn keys_tab(&mut self, ui: &mut Ui, snapshot: &Snapshot) {
-        ui.horizontal(|ui| {
+        choices(ui, |ui| {
             let before = self.keys.layer;
             ui.selectable_value(&mut self.keys.layer, Layer::Base, "Key alone");
             ui.selectable_value(&mut self.keys.layer, Layer::Fn, "Together with Fn");
@@ -221,7 +221,7 @@ impl App {
             // On the Fn layer, most keys do something even by default.
             let plain = entry == key.base_default() || entry == [0; 4];
             Look {
-                fill: changed.then_some(theme::ACCENT),
+                fill: changed.then_some(keyboard_view::VIOLET),
                 note: if plain { String::new() } else { action(entry) },
                 selected: selected == Some(key),
                 ..Look::default()
@@ -231,17 +231,23 @@ impl App {
             let entry = snapshot.stored.entry(key);
             self.keys.chosen = Some((key, entry, Draft::new(entry)));
         }
+        if touched.screen {
+            self.tab = Tab::Screen;
+        }
         ui.add_space(8.0);
 
         let Some((key, shown, mut draft)) = self.keys.chosen.take() else {
-            ui.label("Click a key to change what it does. Changed keys are blue.");
+            panel(ui, |ui| {
+                ui.heading("Click a key to change what it does");
+                ui.label("Keys you have changed are violet.");
+            });
             return;
         };
         let entry = snapshot.stored.entry(key);
         if entry != shown {
             draft = Draft::new(entry);
         }
-        self.key_editor(ui, snapshot, key, &mut draft);
+        panel(ui, |ui| self.key_editor(ui, snapshot, key, &mut draft));
         self.keys.chosen = Some((key, entry, draft));
     }
 
@@ -249,10 +255,13 @@ impl App {
         let entry = snapshot.stored.entry(key);
         ui.horizontal(|ui| {
             ui.heading(full_name(key));
-            ui.label(match is_changed(snapshot, key) {
-                true => format!("now does: {}", action(entry)),
-                false => "does what it did from the factory".into(),
-            });
+            hint(
+                ui,
+                match is_changed(snapshot, key) {
+                    true => format!("now does: {}", action(entry)),
+                    false => "does what it did from the factory".into(),
+                },
+            );
         });
         if keys::paired(entry).is_some() {
             ui.label("To give this key another action, take the pair apart first.");
@@ -261,7 +270,7 @@ impl App {
             }
             return;
         }
-        ui.horizontal(|ui| {
+        choices(ui, |ui| {
             for (kind, name) in KINDS {
                 let base_only = matches!(kind, Kind::TapHold | Kind::Toggle | Kind::Pair);
                 if key.layer == Layer::Base || !base_only {
@@ -275,7 +284,7 @@ impl App {
         ui.horizontal(|ui| {
             let task = draft.task(key);
             let same = matches!(&task, Ok(Task::Remap(_, Some(new))) if *new == entry);
-            let save = ui.add_enabled(task.is_ok() && !same, Button::new("Save key"));
+            let save = ui.add_enabled(task.is_ok() && !same, primary("Save key"));
             match task {
                 Ok(task) if save.clicked() => self.send(task),
                 Err(problem) => {

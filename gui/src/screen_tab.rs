@@ -8,15 +8,19 @@ use ak820::hidraw::Link;
 use ak820::screen;
 use ak820::session::Snapshot;
 use eframe::egui::{
-    Color32, ColorImage, Image, TextureHandle, TextureOptions, Ui, load::SizedTexture, vec2,
+    Align, Color32, ColorImage, Frame, Image, Layout, TextureHandle, TextureOptions, Ui, Vec2,
+    load::SizedTexture,
 };
 
 use crate::app::App;
 use crate::text::sentence;
+use crate::theme::{MUTED, NIGHT, hint, panel, primary};
 use crate::worker::{Purpose, Task};
 
 /// What the keyboard takes to store 4096 bytes.
 const MS_PER_PACKET: usize = 170;
+/// The size of the preview in the window.
+const SHOWN: f32 = 240.0;
 
 #[derive(Default)]
 pub struct ScreenTab {
@@ -58,8 +62,8 @@ impl ScreenTab {
         for (ms, texture) in &self.textures {
             let ms = u64::from(*ms);
             if left < ms {
-                let texture = SizedTexture::new(texture.id(), vec2(192.0, 192.0));
-                ui.add(Image::new(texture).corner_radius(6).alt_text("Preview"));
+                let texture = SizedTexture::new(texture.id(), Vec2::splat(SHOWN));
+                ui.add(Image::new(texture).corner_radius(8).alt_text("Preview"));
                 if self.textures.len() > 1 {
                     let wait = Duration::from_millis(ms - left);
                     ui.ctx().request_repaint_after(wait);
@@ -82,7 +86,6 @@ fn color(bytes: [u8; 2]) -> Color32 {
 
 impl App {
     pub fn screen_tab(&mut self, ui: &mut Ui, snapshot: &Snapshot) {
-        ui.add_space(8.0);
         let dropped = ui.input(|input| {
             let first = input.raw.dropped_files.first();
             first.map(|file| file.path().to_owned())
@@ -90,15 +93,44 @@ impl App {
         if let Some(path) = dropped {
             self.load_picture(path);
         }
-        ui.label("Put a picture or an animation on the keyboard's screen.");
-        ui.horizontal(|ui| {
-            if ui.button("Choose a picture").clicked() {
-                self.worker.choose(Purpose::Picture);
-            }
-            ui.label("or drop a file here");
-        });
+        ui.heading("Put a picture on the keyboard's screen");
+        ui.label("It can be a still picture or an animation.");
         ui.add_space(8.0);
-        match self.screen.picture.clone() {
+        let picture = self.screen.picture.clone();
+        panel(ui, |ui| {
+            ui.horizontal_top(|ui| {
+                // Looks like the screen itself.
+                let bezel = Frame::new().fill(NIGHT).corner_radius(18).inner_margin(14);
+                bezel.show(ui, |ui| match &picture {
+                    Some(Ok(data)) => self.screen.preview(ui, data),
+                    _ => {
+                        let middle = Layout::centered_and_justified(ui.layout().main_dir());
+                        ui.allocate_ui_with_layout(Vec2::splat(SHOWN), middle, |ui| {
+                            ui.colored_label(MUTED, "Drop a picture here");
+                        });
+                    }
+                });
+                ui.add_space(12.0);
+                ui.with_layout(Layout::top_down(Align::Min), |ui| {
+                    self.picture_options(ui, snapshot, picture);
+                });
+            });
+        });
+        ui.add_space(4.0);
+        hint(
+            ui,
+            "On the keyboard, Fn+Delete switches between the picture and the clock page.",
+        );
+    }
+
+    fn picture_options(
+        &mut self,
+        ui: &mut Ui,
+        snapshot: &Snapshot,
+        picture: Option<Result<Arc<[u8]>, String>>,
+    ) {
+        let cable = snapshot.link == Link::Cable;
+        match picture {
             None if self.screen.name.is_empty() => {}
             None => {
                 ui.label("Reading the picture");
@@ -107,39 +139,33 @@ impl App {
                 ui.colored_label(ui.visuals().error_fg_color, sentence(&problem));
             }
             Some(Ok(data)) => {
-                ui.horizontal(|ui| {
-                    self.screen.preview(ui, &data);
-                    ui.add_space(8.0);
-                    ui.vertical(|ui| {
-                        ui.label(&self.screen.name);
-                        let frames = screen::frames(&data).len();
-                        let time = match data.len().div_ceil(4096) * MS_PER_PACKET / 1000 + 1 {
-                            seconds @ ..90 => format!("{seconds} seconds"),
-                            seconds => format!("{} minutes", (seconds + 30) / 60),
-                        };
-                        ui.label(match frames {
-                            1 => format!("Still picture, takes about {time} to send"),
-                            _ => format!(
-                                "Animation with {frames} frames, takes about {time} to send"
-                            ),
-                        });
-                        ui.label(
-                            "This replaces the picture on the keyboard, which cannot be copied \
-                             back first.",
-                        );
-                        let cable = snapshot.link == Link::Cable;
-                        let button = eframe::egui::Button::new("Send to keyboard");
-                        if ui.add_enabled(cable, button).clicked() {
-                            self.send(Task::SendPicture(data));
-                        }
-                    });
+                ui.heading(&self.screen.name);
+                let time = match data.len().div_ceil(4096) * MS_PER_PACKET / 1000 + 1 {
+                    seconds @ ..90 => format!("{seconds} seconds"),
+                    seconds => format!("{} minutes", (seconds + 30) / 60),
+                };
+                ui.label(match screen::frames(&data).len() {
+                    1 => format!("Still picture, takes about {time} to send"),
+                    frames => {
+                        format!("Animation with {frames} frames, takes about {time} to send")
+                    }
                 });
+                hint(
+                    ui,
+                    "This replaces the picture on the keyboard, which cannot be copied back first.",
+                );
+                ui.add_space(8.0);
+                let button = primary("Send to keyboard");
+                if ui.add_enabled(cable, button).clicked() {
+                    self.send(Task::SendPicture(data));
+                }
             }
         }
-        if snapshot.link != Link::Cable {
-            ui.label("Sending a picture needs the USB cable.");
+        if ui.button("Choose a picture").clicked() {
+            self.worker.choose(Purpose::Picture);
         }
-        ui.add_space(8.0);
-        ui.label("On the keyboard, Fn+Delete switches between the picture and the clock page.");
+        if !cable {
+            hint(ui, "Sending a picture needs the USB cable.");
+        }
     }
 }

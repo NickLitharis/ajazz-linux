@@ -4,12 +4,16 @@ use ak820::hidraw::Link;
 use ak820::keys;
 use ak820::lighting::{Change, Color, EFFECTS, Lighting};
 use ak820::session::Snapshot;
-use eframe::egui::{Align, Color32, Grid, Layout, Slider, Ui, ecolor::Hsva};
+use eframe::egui::{
+    Align, Color32, Layout, Role, Sense, Slider, Stroke, Ui, WidgetInfo, ecolor::Hsva, vec2,
+};
 
-use crate::app::{App, Busy};
+use crate::app::{App, Busy, Tab};
 use crate::color_picker::color_button;
+use crate::effect_tile;
 use crate::keyboard_view::{self, Look};
 use crate::text::pretty;
+use crate::theme::{choices, hint, panel, primary};
 use crate::worker::Task;
 
 const SWATCHES: [(&str, [u8; 3]); 8] = [
@@ -25,6 +29,9 @@ const SWATCHES: [(&str, [u8; 3]); 8] = [
 
 /// Effects that show nothing until a key is pressed.
 const WAITING: [&str; 4] = ["point-on", "fire", "two-birds", "ripples"];
+
+/// The width of the column with the options.
+const OPTIONS: f32 = 300.0;
 
 pub struct LightingTab {
     /// The color each light has now, by position, if the keyboard told it.
@@ -55,24 +62,27 @@ impl App {
         // Own colors stand still, and painting shows here before the keyboard has it.
         let moving = music || (!custom && snapshot.stored.lighting.effect().is_some());
         let live = self.lighting.live.as_deref().filter(|_| moving);
-        let touched = keyboard_view::show(ui, |name, middle| Look {
-            light: match live {
-                Some(lights) => position(name).and_then(|at| visible(lights[at])),
-                None => still(snapshot, name, middle),
-            },
-            ..Look::default()
+        let touched = ui.scope(|ui| {
+            // Stays clear while music plays on it.
+            ui.set_opacity(1.0);
+            keyboard_view::show(ui, |name, middle| Look {
+                light: match live {
+                    Some(lights) => position(name).and_then(|at| visible(lights[at])),
+                    None => still(snapshot, name, middle),
+                },
+                ..Look::default()
+            })
         });
+        let touched = touched.inner;
+        if touched.screen {
+            self.tab = Tab::Screen;
+        }
         // Looking all the time in the background could keep a wireless keyboard awake.
         let watched = snapshot.link == Link::Cable || ui.input(|input| input.focused);
         if moving && !music && watched {
             self.worker.look_at_lights();
         }
         ui.add_space(8.0);
-        let effect = snapshot.stored.lighting.effect();
-        if !music && effect.is_some_and(|effect| WAITING.contains(&effect.name)) {
-            ui.label("This effect stays dark until you press keys on your keyboard.");
-            ui.add_space(8.0);
-        }
 
         if custom
             && let Some(position) = touched.pressed.or(touched.clicked).and_then(position)
@@ -88,22 +98,25 @@ impl App {
             self.send(Task::Paint(keys, self.lighting.brush));
         }
 
+        let link = snapshot.link;
         let lighting = &mut snapshot.stored.lighting;
-        self.effects(ui, lighting);
-        ui.add_space(4.0);
         ui.horizontal_top(|ui| {
-            self.options(ui, lighting);
-            ui.with_layout(Layout::right_to_left(Align::TOP), |ui| {
-                if ui.button("Save profile").clicked() {
-                    self.ask_to_save();
+            ui.spacing_mut().item_spacing.x = 12.0;
+            let left = ui.available_width() - OPTIONS - 12.0;
+            let down = Layout::top_down(Align::Min);
+            ui.allocate_ui_with_layout(vec2(left, 0.0), down, |ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                panel(ui, |ui| self.effects(ui, lighting));
+            });
+            ui.allocate_ui_with_layout(vec2(OPTIONS, 0.0), down, |ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                if lighting.effect().is_some() {
+                    panel(ui, |ui| self.options(ui, lighting));
                 }
+                panel(ui, |ui| self.music(ui, link));
             });
         });
-        if custom {
-            self.brush(ui);
-        }
-        ui.separator();
-        self.music(ui, snapshot.link);
+        ui.add_space(8.0);
     }
 
     /// Shows the change at once; `App::ui` sends it.
@@ -120,19 +133,41 @@ impl App {
     }
 
     fn effects(&mut self, ui: &mut Ui, lighting: &mut Lighting) {
+        // "Point off" goes dark where you type, so it belongs with the ones that wait.
+        let typing = |name: &str| WAITING.contains(&name) || name == "point-off";
+        let named = |name: &'static str| match name {
+            "custom" => (name, "Own colors".into()),
+            _ => (name, pretty(&name.replace('-', " "))),
+        };
+        // The ones that stand still come first.
+        let still = ["off", "static", "custom"];
+        let names = || EFFECTS.iter().map(|effect| effect.name);
+        let moving = names().filter(|name| !still.contains(name) && !typing(name));
+        self.tiles(ui, lighting, still.into_iter().chain(moving).map(named));
+        ui.add_space(4.0);
+        hint(ui, "These answer to your typing");
+        self.tiles(ui, lighting, names().filter(|name| typing(name)).map(named));
+    }
+
+    fn tiles(
+        &mut self,
+        ui: &mut Ui,
+        lighting: &mut Lighting,
+        effects: impl Iterator<Item = (&'static str, String)>,
+    ) {
+        let gap = ui.spacing().item_spacing.x;
+        let room = ui.available_width() + gap;
+        let width = room / (room / (90.0 + gap)).floor() - gap - 0.1;
         ui.horizontal_wrapped(|ui| {
-            let current = lighting.effect().map(|effect| effect.name);
-            let off = (None, "Off".to_owned());
-            let effects = EFFECTS.iter().map(|effect| {
-                let label = match effect.name {
-                    "custom" => "Own colors".into(),
-                    name => pretty(&name.replace('-', " ")),
+            for (name, label) in effects {
+                let current = lighting.effect().map_or("off", |effect| effect.name);
+                let color = match lighting.is_rainbow() {
+                    true => None,
+                    false => visible(lighting.color()),
                 };
-                (Some(effect.name), label)
-            });
-            for (name, label) in std::iter::once(off).chain(effects) {
-                if ui.selectable_label(current == name, label).clicked() && current != name {
-                    let effect = Some(name.unwrap_or("off").to_owned());
+                let chosen = current == name;
+                if effect_tile::show(ui, width, name, &label, chosen, color) && !chosen {
+                    let effect = Some(name.to_owned());
                     let change = Change {
                         effect,
                         ..Change::default()
@@ -147,128 +182,97 @@ impl App {
         let Some(effect) = lighting.effect() else {
             return;
         };
-        Grid::new("options").num_columns(2).show(ui, |ui| {
-            let label = ui.label("Brightness");
-            let mut level = lighting.brightness();
-            let slider = ui.add(Slider::new(&mut level, 1..=6)).labelled_by(label.id);
-            if slider.changed() {
-                let brightness = Some(level);
-                self.change(
-                    lighting,
-                    Change {
-                        brightness,
-                        ..Change::default()
-                    },
-                );
-            }
-            ui.end_row();
-            if effect.speed {
-                let label = ui.label("Speed");
-                let mut level = lighting.speed();
-                let slider = ui.add(Slider::new(&mut level, 1..=6)).labelled_by(label.id);
-                if slider.changed() {
-                    let speed = Some(level);
-                    self.change(
-                        lighting,
-                        Change {
-                            speed,
-                            ..Change::default()
-                        },
-                    );
-                }
-                ui.end_row();
-            }
-            if effect.color {
+        if WAITING.contains(&effect.name) && self.busy != Some(Busy::Music) {
+            hint(
+                ui,
+                "This effect stays dark until you press keys on your keyboard.",
+            );
+            ui.add_space(4.0);
+        }
+        if let Some(level) = level(ui, "Brightness", lighting.brightness()) {
+            let change = Change {
+                brightness: Some(level),
+                ..Change::default()
+            };
+            self.change(lighting, change);
+        }
+        if effect.speed
+            && let Some(level) = level(ui, "Speed", lighting.speed())
+        {
+            let change = Change {
+                speed: Some(level),
+                ..Change::default()
+            };
+            self.change(lighting, change);
+        }
+        if effect.color {
+            let (was, mut color) = (lighting.is_rainbow(), lighting.color());
+            let mut rainbow = was;
+            let mut changed = false;
+            ui.horizontal(|ui| {
                 ui.label("Color");
-                ui.horizontal(|ui| {
-                    let mut rainbow = lighting.is_rainbow();
-                    let mut color = lighting.color();
-                    if ui.checkbox(&mut rainbow, "Rainbow").changed() {
-                        let color = Some(if rainbow {
-                            Color::Rainbow
-                        } else {
-                            Color::Rgb(color)
-                        });
-                        self.change(
-                            lighting,
-                            Change {
-                                color,
-                                ..Change::default()
-                            },
-                        );
-                    }
-                    if !rainbow && color_button(ui, &mut color).changed() {
-                        let color = Some(Color::Rgb(color));
-                        self.change(
-                            lighting,
-                            Change {
-                                color,
-                                ..Change::default()
-                            },
-                        );
-                    }
-                });
-                ui.end_row();
+                changed = color_button(ui, &mut color).changed();
+                ui.add_space(4.0);
+                ui.checkbox(&mut rainbow, "Rainbow");
+            });
+            changed |= swatches(ui, &mut color, was);
+            if changed || rainbow != was {
+                let color = match rainbow && !changed {
+                    true => Color::Rainbow,
+                    false => Color::Rgb(color),
+                };
+                let change = Change {
+                    color: Some(color),
+                    ..Change::default()
+                };
+                self.change(lighting, change);
             }
-            if !effect.directions.is_empty() {
+        }
+        if !effect.directions.is_empty() {
+            ui.horizontal(|ui| {
                 ui.label("Direction");
-                ui.horizontal(|ui| {
+                choices(ui, |ui| {
                     for &direction in effect.directions {
                         let current = lighting.direction() == Some(direction);
                         let label = pretty(&direction.to_string());
                         if ui.selectable_label(current, label).clicked() && !current {
-                            let direction = Some(direction);
-                            self.change(
-                                lighting,
-                                Change {
-                                    direction,
-                                    ..Change::default()
-                                },
-                            );
+                            let change = Change {
+                                direction: Some(direction),
+                                ..Change::default()
+                            };
+                            self.change(lighting, change);
                         }
                     }
                 });
-                ui.end_row();
-            }
-        });
+            });
+        }
+        if lighting.shows_key_colors() {
+            self.brush(ui);
+        }
     }
 
     fn brush(&mut self, ui: &mut Ui) {
         ui.add_space(4.0);
-        ui.label("Click keys, or drag across them, to give them this color.");
+        ui.label("Choose a color, then click keys or drag across them.");
         ui.horizontal(|ui| {
-            ui.label("Color");
             color_button(ui, &mut self.lighting.brush);
-            ui.add_space(8.0);
-            for (name, color) in SWATCHES {
-                let [red, green, blue] = color;
-                let mut button = eframe::egui::Button::new("")
-                    .fill(Color32::from_rgb(red, green, blue))
-                    .min_size([26.0, 26.0].into());
-                if self.lighting.brush == color {
-                    button = button.stroke((3.0, ui.visuals().text_color()));
-                }
-                if ui.add(button).on_hover_text(name).clicked() {
-                    self.lighting.brush = color;
-                }
-            }
             let dark = self.lighting.brush == [0; 3];
             if ui.selectable_label(dark, "No light").clicked() {
                 self.lighting.brush = [0; 3];
             }
-            ui.separator();
-            if ui.button("Color all keys").clicked() {
-                let all = keys::lights().map(|(_, position)| position).collect();
-                self.send(Task::Paint(all, self.lighting.brush));
-            }
         });
+        swatches(ui, &mut self.lighting.brush, false);
+        if ui.button("Color all keys").clicked() {
+            let all = keys::lights().map(|(_, position)| position).collect();
+            self.send(Task::Paint(all, self.lighting.brush));
+        }
     }
 
     fn music(&mut self, ui: &mut Ui, link: Link) {
-        ui.label("Show the sound your computer plays as bars of light.");
-        ui.horizontal(|ui| {
-            ui.add_enabled_ui(link == Link::Cable, |ui| {
-                if ui.button("Show music").clicked() {
+        ui.label("Dance to your computer's sound");
+        ui.add_enabled_ui(link == Link::Cable, |ui| {
+            ui.horizontal(|ui| {
+                if ui.add(primary("Show music")).clicked() {
                     let tab = &self.lighting;
                     let color = (!tab.music_rainbow).then_some(tab.music_color);
                     self.send(Task::Music(color));
@@ -278,11 +282,52 @@ impl App {
                     color_button(ui, &mut self.lighting.music_color);
                 }
             });
-            if link != Link::Cable {
-                ui.label("This needs the USB cable.");
-            }
         });
+        if link != Link::Cable {
+            hint(ui, "This needs the USB cable.");
+        }
     }
+}
+
+/// A slider for brightness or speed. Returns the new level.
+fn level(ui: &mut Ui, name: &str, mut level: u8) -> Option<u8> {
+    let slider = ui.horizontal(|ui| {
+        let left = ui.cursor().min.x;
+        let label = ui.label(name);
+        // Puts the sliders below each other.
+        ui.add_space(84.0 - (ui.cursor().min.x - left));
+        ui.spacing_mut().slider_width = ui.available_width() - 48.0;
+        ui.add(Slider::new(&mut level, 1..=6)).labelled_by(label.id)
+    });
+    slider.inner.changed().then_some(level)
+}
+
+/// Common colors. Returns whether one was chosen. With `faded`, none of them is in use.
+fn swatches(ui: &mut Ui, color: &mut [u8; 3], faded: bool) -> bool {
+    let before = *color;
+    let mut clicked = false;
+    ui.horizontal(|ui| {
+        for (name, swatch) in SWATCHES {
+            let (rect, response) = ui.allocate_exact_size(vec2(25.0, 25.0), Sense::click());
+            let chosen = !faded && before == swatch;
+            let enabled = ui.is_enabled();
+            response.widget_info(|| WidgetInfo::selected(Role::Button, enabled, chosen, name));
+            let painter = ui.painter();
+            let [red, green, blue] = swatch;
+            let fill = Color32::from_rgb(red, green, blue);
+            painter.circle_filled(rect.center(), 9.5, fill);
+            if chosen || response.hovered() || response.has_focus() {
+                let width = if chosen { 2.5 } else { 1.0 };
+                let stroke = Stroke::new(width, ui.visuals().text_color());
+                painter.circle_stroke(rect.center(), 11.5, stroke);
+            }
+            if response.on_hover_text(name).clicked() {
+                *color = swatch;
+                clicked = true;
+            }
+        }
+    });
+    clicked
 }
 
 /// Where a key's light is.

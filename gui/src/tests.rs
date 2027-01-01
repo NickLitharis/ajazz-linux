@@ -26,8 +26,9 @@ impl Window {
     fn open(snapshot: Snapshot) -> Self {
         let mut ends = None;
         let harness = Harness::builder()
-            .with_size([960.0, 900.0])
+            .with_size([1180.0, 820.0])
             .build_eframe(|cc| {
+                crate::theme::apply(&cc.egui_ctx);
                 let (worker, tasks, events) = Worker::for_test(cc.egui_ctx.clone());
                 ends = Some((tasks, events));
                 App::new(worker)
