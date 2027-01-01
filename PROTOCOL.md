@@ -138,7 +138,7 @@ Key entries, 4 bytes each (names and positions are in `src/keys.rs`):
 - The driver offers tap and hold, toggle and pairs on the base layer only. Its `CB` is the combination above.
 - Our keyboard's base layer equals the standard layout, and its Fn layer equals the factory defaults (`1C`), except entry 127, which holds `00 00 AA 55` in the stored tables.
 - Fn entry 25 (the 9 key) holds `FE FF D9 FF`, also in the factory defaults. Its meaning is unknown.
-- The driver has no action that disables a key. `02 00 00 00` does not: the keyboard stores it but the key keeps its normal function (tested on Home). Our `none` action is `01 01 00 00`, a mouse press with no button, which does disable the key (tested on Home).
+- The driver has no action that disables a key. `02 00 00 00` does not: the keyboard stores it but the key keeps its normal function (tested on Home). Our `none` action is `01 01 00 00`, a mouse press with no button, which does disable the key (tested on Home). It also turns off built-in Fn functions: with it on Fn+Down, the brightness no longer changed. Fn+Space (factory reset) accepts it too, but nobody has pressed it since, so whether the firmware also checks that combination elsewhere is unknown.
 - Also tested on Home: media (`volume-down`), combination (`ctrl+a`), and mouse button (`mouse-right`).
 
 Settings offsets: 1 Win-key/Alt-Tab/Alt-F4 lock bits, 2 Fn switch, 3 sleep time, 4 key delay, 5 report rate, 6 system mode, 7 screen time display, 8-9 dead zones, 11 stability, 14 auto calibration, 15 single-key wakeup, 16 push-button mode, 17 NKRO, 18-19 wireless report rate, 20 power mode, 21-22 gamepad, 23 office mode, 24 light position. Ours held sleep 5, key delay 2, report rate 6, all others 0.
