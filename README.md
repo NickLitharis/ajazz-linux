@@ -27,25 +27,37 @@ If you see a line of text, your keyboard is the right one. If nothing appears, t
 
 ## Install
 
-There is no ready-made download yet, so you build the app yourself. It takes a few minutes.
+This works on Linux Mint 22, Ubuntu 24.04, Debian 13 and newer, on a 64-bit Intel or AMD computer.
+
+1. Open the [download page](https://github.com/NickLitharis/ajazz-linux/releases/latest) and download the file that ends in `.deb`.
+2. Open a terminal in the folder where you saved it, usually Downloads, and run:
+
+   ```sh
+   sudo apt install ./ak820_*.deb
+   ```
+
+3. Open **AK820 Pro** from your applications menu.
+
+To remove the app, run `sudo apt remove ak820`.
+
+<details>
+<summary>I want to build the package myself</summary>
 
 1. Install [Rust](https://rustup.rs), version 1.95 or newer.
-2. Open a terminal in the folder of this project.
-3. On Linux Mint, Ubuntu or Debian, run:
+2. Download the code of this project and open a terminal in its folder.
+3. Run:
 
    ```sh
    packaging/build-deb
    sudo apt install ./target/ak820_*.deb
    ```
 
-4. Open **AK820 Pro** from your applications menu.
-
-To remove the app, run `sudo apt remove ak820`.
+</details>
 
 <details>
 <summary>I use another kind of Linux</summary>
 
-1. Build and install the app:
+1. Install [Rust](https://rustup.rs), version 1.95 or newer. Then download the code of this project, open a terminal in its folder, and build and install the app:
 
    ```sh
    cargo build --release --workspace

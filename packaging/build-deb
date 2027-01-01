@@ -3,11 +3,14 @@
 set -eu
 umask 022
 cd "$(dirname "$0")/.."
+# Without this, the programs contain the name of the home folder they were built in.
+export RUSTFLAGS="--remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo --remap-path-prefix=$PWD=/ak820"
 cargo build --release --workspace
 
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
 arch=$(dpkg --print-architecture)
-libc=$(dpkg-query -W -f '${Version}' libc6 | cut -d - -f 1)
+# The oldest C library with every function that the programs use.
+libc=$(objdump -T target/release/ak820 target/release/ak820-gui | sed -n 's/.*GLIBC_\([0-9.]*\).*/\1/p' | sort -V | tail -n 1)
 root=$(mktemp -d)
 trap 'rm -rf "$root"' EXIT
 chmod 755 "$root"
