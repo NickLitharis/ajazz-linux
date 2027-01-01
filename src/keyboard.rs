@@ -145,13 +145,24 @@ impl<D: AsFd> Keyboard<D> {
                 "the macros need {needed} bytes, but the keyboard has {space}; nothing written"
             )));
         }
-        self.write_macros(&index, &blocks)?;
-        if self.macros(space)?.1 != wanted {
-            return Err(invalid(
-                "the macros are not stored as intended; restore a backup".into(),
-            ));
-        }
-        Ok(())
+        current.save(&info, &raw_info, rescue).map_err(|e| {
+            let _ = fs::remove_file(rescue); // may be half written
+            let path = rescue.display();
+            io::Error::new(
+                e.kind(),
+                format!("cannot write {path}: {e}; nothing changed"),
+            )
+        })?;
+        self.write_macros(&index, &blocks)
+            .and_then(|()| match self.macros(space)?.1 == wanted {
+                true => Ok(()),
+                false => Err(invalid("the macros are not stored as intended".into())),
+            })
+            .map_err(|e| {
+                let message = format!("{e}\nYour macros may be damaged. To repair them, {repair}");
+                io::Error::new(e.kind(), message)
+            })?;
+        fs::remove_file(rescue)
     }
 
     fn write_macros(&self, index: &[u8], blocks: &[u8]) -> io::Result<()> {
@@ -456,6 +467,16 @@ pub fn send_picture(
         progress(index + 1, count);
     }
     Ok(())
+}
+
+/// Refuses a key that is in a pair, because its partner would stay behind.
+fn check_unpaired(table: &[u8], key: Key) -> io::Result<()> {
+    match keys::paired(entry(table, key)) {
+        Some(_) => Err(invalid(format!(
+            "{key} is in a pair; first use: unpair {key}"
+        ))),
+        None => Ok(()),
+    }
 }
 
 impl Backup {
@@ -880,7 +901,7 @@ mod tests {
         let (_, _, after) = with_fake(
             memory(),
             |_| {},
-            |keyboard| keyboard.set_macro(2, Some(new.clone()), 3072).unwrap(),
+            |keyboard| keyboard.set_macro(2, Some(new.clone()), &rescue.0).unwrap(),
         );
         assert_eq!(backup_of(after.clone()).macros, [(2, new)]);
         let (_, requests, after) = with_fake(
