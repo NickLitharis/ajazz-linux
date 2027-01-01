@@ -1,0 +1,244 @@
+//! Clicks through the window with a pretend keyboard.
+
+use std::sync::mpsc::{Receiver, Sender};
+
+use ak820::hidraw::Link;
+use ak820::keyboard::Backup;
+use ak820::keys::{self, Key};
+use ak820::lighting::{Change, Lighting};
+use ak820::macros;
+use ak820::protocol::{DeviceInfo, Version};
+use ak820::session::Snapshot;
+use egui_kittest::Harness;
+use egui_kittest::kittest::Queryable;
+
+use crate::app::App;
+use crate::worker::{Event, Task, Worker};
+
+struct Window {
+    harness: Harness<'static, App>,
+    tasks: Receiver<Task>,
+    events: Sender<Event>,
+}
+
+impl Window {
+    fn open(snapshot: Snapshot) -> Self {
+        let mut ends = None;
+        let harness = Harness::builder()
+            .with_size([960.0, 900.0])
+            .build_eframe(|cc| {
+                let (worker, tasks, events) = Worker::for_test(cc.egui_ctx.clone());
+                ends = Some((tasks, events));
+                App::new(worker)
+            });
+        let (tasks, events) = ends.unwrap();
+        let mut window = Self {
+            harness,
+            tasks,
+            events,
+        };
+        assert_eq!(window.tasks(), [Task::Reload]);
+        window.done(Ok(""), snapshot);
+        window
+    }
+
+    fn tasks(&self) -> Vec<Task> {
+        self.tasks.try_iter().collect()
+    }
+
+    fn done(&mut self, outcome: Result<&str, &str>, snapshot: Snapshot) {
+        let outcome = outcome.map(Into::into).map_err(Into::into);
+        let event = Event::Done(outcome, Ok(Box::new(snapshot)));
+        self.events.send(event).unwrap();
+        self.harness.run();
+    }
+
+    fn done_reload(&mut self, snapshot: Snapshot) {
+        self.click("Reload");
+        assert_eq!(self.tasks(), [Task::Reload]);
+        self.done(Ok(""), snapshot);
+    }
+
+    fn click(&mut self, label: &str) {
+        self.harness.get_by_label(label).click();
+        self.harness.run();
+    }
+}
+
+fn snapshot(effect: &str) -> Snapshot {
+    let change = Change {
+        effect: Some(effect.into()),
+        ..Change::default()
+    };
+    Snapshot {
+        link: Link::Cable,
+        info: DeviceInfo {
+            vendor_id: 0x0C45,
+            product_id: 0,
+            firmware: Version(0x120),
+            macro_space: 3072,
+            work_mode: 0,
+            battery_level: 0,
+            charge_status: 0,
+            current_profile: 0,
+            max_profile: 0,
+            screen_max_frames: 132,
+            screen_direction: 0,
+            frame_version: 0,
+            lighting_version: 0,
+            firmware_status: 0,
+        },
+        stored: Backup {
+            settings: vec![1; 56],
+            keys: vec![0; 512],
+            fn_keys: vec![0; 512],
+            lighting: Lighting::from([0; 16]).with(&change).unwrap(),
+            key_colors: vec![0; 512],
+            macro_index: vec![0; 400],
+            macros: vec![(0, macros::parse(&["text:Hi"]).unwrap())],
+        },
+        macros_damaged: false,
+        default_fn_keys: vec![0; 512],
+        unfinished: None,
+    }
+}
+
+fn light(change: Change) -> Vec<Task> {
+    vec![Task::Light(change)]
+}
+
+#[test]
+fn choosing_an_effect_shows_it_before_the_keyboard_answers() {
+    let mut window = Window::open(snapshot("breathing"));
+    window.click("Own colors");
+    let effect = Some("custom".into());
+    let change = Change {
+        effect,
+        ..Change::default()
+    };
+    assert_eq!(window.tasks(), light(change));
+    window.harness.get_by_label("Color all keys");
+
+    // An answer to the first change must not undo a second one.
+    window.click("Off");
+    window.done(Ok(""), snapshot("custom"));
+    assert!(window.harness.query_by_label("Color all keys").is_none());
+    window.done(Ok(""), snapshot("off"));
+    assert!(window.harness.query_by_label("Brightness").is_none());
+}
+
+#[test]
+fn dragging_across_keys_paints_them_together() {
+    let mut window = Window::open(snapshot("custom"));
+    let [q, w] = ["Q", "W"].map(|key| window.harness.get_by_label(key).rect().center());
+    window.harness.hover_at(q);
+    window.harness.drag_at(q);
+    window.harness.run();
+    window.harness.hover_at(w);
+    window.harness.run();
+    assert_eq!(window.tasks(), []);
+    window.harness.drop_at(w);
+    window.harness.run();
+    let position = |key| keys::lights().find(|(name, _)| *name == key).unwrap().1;
+    let painted = vec![position("q"), position("w")];
+    assert_eq!(window.tasks(), [Task::Paint(painted, [0, 255, 0])]);
+}
+
+#[test]
+fn a_key_can_run_a_macro() {
+    let mut window = Window::open(snapshot("breathing"));
+    window.click("Keys");
+    window.click("Home");
+    window.click("Macro");
+    window.click("until you press the key again");
+    window.click("Save key");
+    let key = Key::parse("home").unwrap();
+    let entry = keys::parse_action("macro:1:loop").unwrap();
+    assert_eq!(window.tasks(), [Task::Remap(key, Some(entry))]);
+}
+
+#[test]
+fn a_searched_action_can_be_chosen() {
+    let mut window = Window::open(snapshot("breathing"));
+    window.click("Keys");
+    window.click("Together with Fn");
+    window.click("Home");
+    window.harness.get_by_value("Nothing").click();
+    window.harness.run();
+    let search = window.harness.get_by_role(eframe::egui::Role::TextInput);
+    search.type_text("volume u");
+    window.harness.run();
+    window.click("Volume Up");
+    window.click("Save key");
+    let key = Key::parse("fn+home").unwrap();
+    let entry = keys::parse_action("volume-up").unwrap();
+    assert_eq!(window.tasks(), [Task::Remap(key, Some(entry))]);
+}
+
+#[test]
+fn a_macro_in_use_cannot_be_deleted() {
+    let mut used = snapshot("breathing");
+    let key = Key::parse("home").unwrap();
+    let [a, b, c, d] = keys::parse_action("macro:1").unwrap();
+    used.stored.keys[usize::from(key.position) * 4..][..4].copy_from_slice(&[a, b, c, d]);
+    let mut window = Window::open(used);
+    window.click("Macros");
+    window.click("Macro 1");
+    window.harness.get_by_label("Runs when you press: Home");
+    window.click("Delete macro");
+    assert_eq!(window.tasks(), []);
+    window.done_reload(snapshot("breathing"));
+    window.click("Delete macro");
+    assert_eq!(window.tasks(), [Task::SetMacro(0, None)]);
+}
+
+#[test]
+fn adds_a_step_to_a_macro() {
+    let mut window = Window::open(snapshot("breathing"));
+    window.click("Macros");
+    window.click("Macro 1");
+    window.click("Save macro");
+    assert_eq!(window.tasks(), [], "nothing has changed yet");
+    window.click("Press a key");
+    window.click("Save macro");
+    let new = macros::parse(&["text:Hi", "enter"]).unwrap();
+    assert_eq!(window.tasks(), [Task::SetMacro(0, Some(new))]);
+}
+
+#[test]
+fn only_stopping_works_while_music_plays() {
+    let mut window = Window::open(snapshot("breathing"));
+    window.click("Show music");
+    assert_eq!(window.tasks(), [Task::Music(None)]);
+    window.click("Off");
+    assert_eq!(window.tasks(), []);
+    window.harness.get_by_label("Stop music");
+    window.done(Err("the sound recording stopped"), snapshot("breathing"));
+    window.harness.get_by_label("the sound recording stopped");
+}
+
+#[test]
+fn a_lost_keyboard_can_be_tried_again() {
+    let mut window = Window::open(snapshot("breathing"));
+    window.click("Reload");
+    let event = Event::Done(Ok(String::new()), Err("it is gone".into()));
+    window.events.send(event).unwrap();
+    window.harness.run();
+    window.harness.get_by_label("it is gone");
+    window.tasks();
+    window.click("Try again");
+    assert_eq!(window.tasks(), [Task::Reload]);
+}
+
+#[test]
+fn repairing_macros_asks_first() {
+    let mut damaged = snapshot("breathing");
+    damaged.macros_damaged = true;
+    damaged.unfinished = Some("/rescue.txt".into());
+    let mut window = Window::open(damaged);
+    window.click("Repair macros");
+    assert_eq!(window.tasks(), []);
+    window.click("Restore backup");
+    assert_eq!(window.tasks(), [Task::Restore("/rescue.txt".into())]);
+    assert!(window.harness.query_by_label("Restore backup").is_none());
+}

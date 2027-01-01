@@ -34,7 +34,7 @@ pub type Macros = Vec<(usize, Vec<u8>)>;
 pub struct Keyboard<D>(pub D);
 
 /// Everything the keyboard stores that the user can change, except screen images.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Backup {
     pub settings: Vec<u8>,
     pub keys: Vec<u8>,
@@ -78,16 +78,22 @@ impl<D: AsFd> Keyboard<D> {
         })
     }
 
-    /// Regions where the keyboard differs from `saved`. Damaged macros count as different,
-    /// so that restoring a backup can repair them.
-    pub fn differences(&self, saved: &Backup, macro_space: u16) -> io::Result<Vec<Write>> {
+    /// Like `backup`, but leaves out the macros if they are damaged, and returns whether
+    /// they are.
+    pub fn read_all(&self, macro_space: u16) -> io::Result<(Backup, bool)> {
         let mut current = self.backup_without_macros()?;
         match self.macros(macro_space) {
             Ok(macros) => (current.macro_index, current.macros) = macros,
-            Err(e) if e.kind() == io::ErrorKind::InvalidData => {}
+            Err(e) if e.kind() == io::ErrorKind::InvalidData => return Ok((current, true)),
             Err(e) => return Err(e),
         }
-        Ok(saved.differences(&current))
+        Ok((current, false))
+    }
+
+    /// Regions where the keyboard differs from `saved`. Damaged macros count as different,
+    /// so that restoring a backup can repair them.
+    pub fn differences(&self, saved: &Backup, macro_space: u16) -> io::Result<Vec<Write>> {
+        Ok(saved.differences(&self.read_all(macro_space)?.0))
     }
 
     /// Reads the macro index, and the stored form of each macro with its slot.
@@ -119,7 +125,7 @@ impl<D: AsFd> Keyboard<D> {
         let space = info.macro_space;
         let current = self.backup(space)?;
         if new.is_none()
-            && let Some(key) = current.key_running(slot)
+            && let Some(key) = current.keys_running(slot).next()
         {
             return Err(invalid(format!(
                 "{key} runs this macro; first use: key {key} default"
@@ -297,13 +303,17 @@ impl<D: AsFd> Keyboard<D> {
         self.read(command, 0, KEY_TABLE_LEN)
     }
 
+    /// The factory actions on the Fn layer.
+    pub fn default_fn_keys(&self) -> io::Result<Vec<u8>> {
+        self.read(Read::DefaultFnKeys, 0, KEY_TABLE_LEN)
+    }
+
     /// The factory entry for `key`.
     fn default_entry(&self, key: Key) -> io::Result<Entry> {
         if key.layer == Layer::Base {
             return Ok(key.base_default());
         }
-        let table = self.read(Read::DefaultFnKeys, 0, KEY_TABLE_LEN)?;
-        match entry(&table, key) {
+        match entry(&self.default_fn_keys()?, key) {
             [0, 0, 0, 0] => Err(invalid("the keyboard gives no default for this key".into())),
             entry => Ok(entry),
         }
@@ -492,15 +502,22 @@ impl Backup {
         file.sync_all()
     }
 
-    /// The first key that runs the macro in `slot`.
-    fn key_running(&self, slot: usize) -> Option<Key> {
-        [(Layer::Base, &self.keys), (Layer::Fn, &self.fn_keys)]
+    /// The action stored for `key`.
+    pub fn entry(&self, key: Key) -> Entry {
+        match key.layer {
+            Layer::Base => entry(&self.keys, key),
+            Layer::Fn => entry(&self.fn_keys, key),
+        }
+    }
+
+    /// The keys that run the macro in `slot`.
+    pub fn keys_running(&self, slot: usize) -> impl Iterator<Item = Key> {
+        [Layer::Base, Layer::Fn]
             .into_iter()
-            .flat_map(|(layer, table)| keys::on_layer(layer).map(move |key| (key, table)))
-            .find(|(key, table)| {
-                keys::macro_slot(entry(table, *key)).is_some_and(|s| usize::from(s) == slot)
+            .flat_map(keys::on_layer)
+            .filter(move |key| {
+                keys::macro_slot(self.entry(*key)).is_some_and(|s| usize::from(s) == slot)
             })
-            .map(|(key, _)| key)
     }
 
     /// One `name hex` line per region.
@@ -625,7 +642,7 @@ impl Backup {
     }
 }
 
-fn entry(table: &[u8], key: Key) -> Entry {
+pub fn entry(table: &[u8], key: Key) -> Entry {
     let mut entry = [0; 4];
     entry.copy_from_slice(&table[key.range()]);
     entry

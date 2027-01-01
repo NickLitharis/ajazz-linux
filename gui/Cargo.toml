@@ -1,0 +1,12 @@
+[package]
+name = "ak820-gui"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+ak820 = { path = ".." }
+eframe = { version = "0.38.1", default-features = false, features = ["accesskit", "default_fonts", "glow", "wayland", "x11"] }
+rfd = { version = "0.18.0", default-features = false, features = ["xdg-portal"] }
+
+[dev-dependencies]
+egui_kittest = { version = "0.38.1", features = ["eframe"] }

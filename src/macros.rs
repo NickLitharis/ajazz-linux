@@ -177,6 +177,12 @@ fn button_name((code, kind): Button) -> String {
     name.map_or_else(|| format!("unknown-{kind:02x}-{code:02x}"), str::to_owned)
 }
 
+/// The visible character that a key types on a US layout, if it types one.
+pub fn character(shift: bool, key: &str) -> Option<char> {
+    let usage = keys::usage(key)?;
+    (' '..='~').find(|c| typed(*c) == Some((shift, usage)))
+}
+
 /// Whether shift is needed, and the HID usage, to type `c` on a US layout.
 fn typed(c: char) -> Option<(bool, u8)> {
     // Usages 30 to 56 in order. NUL marks the ones that type nothing.

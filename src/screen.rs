@@ -9,7 +9,7 @@ use image::imageops::{self, FilterType};
 use image::metadata::Orientation;
 use image::{AnimationDecoder, DynamicImage, ImageDecoder, ImageFormat, ImageReader, RgbaImage};
 
-const SIZE: u32 = 128;
+pub const SIZE: u32 = 128;
 const HEADER_LEN: usize = 256;
 const FRAME_BYTES: usize = (SIZE * SIZE * 2) as usize;
 /// The longest time the screen can show one frame, in milliseconds.
@@ -108,6 +108,14 @@ fn encode(frames: &[(Vec<u8>, u32)], max_frames: usize) -> Vec<u8> {
     // As in the official driver, the last duration is always 0.
     data[total] = 0;
     data
+}
+
+/// The frames in the result of `load`: the time in milliseconds and the RGB565 pixels of each.
+pub fn frames(data: &[u8]) -> impl ExactSizeIterator<Item = (u32, &[u8])> {
+    let (header, pixels) = data.split_at(HEADER_LEN);
+    let times = header[1..].iter().map(|half| u32::from(*half) * 2);
+    let (frames, _) = pixels.as_chunks::<FRAME_BYTES>();
+    times.zip(frames.iter().map(|frame| frame.as_slice()))
 }
 
 struct Shown<'a> {

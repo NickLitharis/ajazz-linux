@@ -98,7 +98,7 @@ pub fn payload<'a>(request: &[u8; FRAME_LEN], response: &'a [u8]) -> Option<&'a 
         .flatten()
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DeviceInfo {
     pub vendor_id: u16,
     /// Firmware-internal. Differs from the USB product ID.

@@ -117,7 +117,7 @@ pub enum Color {
 }
 
 /// A requested change. Anything left as `None` keeps its current value.
-#[derive(Debug, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Change {
     /// An effect name, or `off`.
     pub effect: Option<String>,
@@ -232,8 +232,32 @@ impl Lighting {
         self.effect().is_some_and(|effect| effect.name == "custom")
     }
 
-    fn effect(&self) -> Option<&'static Effect> {
+    /// The current effect, or `None` if the lights are off.
+    pub fn effect(&self) -> Option<&'static Effect> {
         EFFECTS.iter().find(|effect| effect.id == self.0[EFFECT])
+    }
+
+    /// The single color, also while rainbow is on.
+    pub fn color(&self) -> [u8; 3] {
+        [self.0[1], self.0[2], self.0[3]]
+    }
+
+    pub fn is_rainbow(&self) -> bool {
+        self.0[RAINBOW] != 0
+    }
+
+    pub fn brightness(&self) -> u8 {
+        self.0[BRIGHTNESS]
+    }
+
+    pub fn speed(&self) -> u8 {
+        self.0[SPEED]
+    }
+
+    pub fn direction(&self) -> Option<Direction> {
+        DIRECTIONS
+            .iter()
+            .find_map(|&(_, d)| (d as u8 == self.0[DIRECTION]).then_some(d))
     }
 
     /// Applies `change`, refusing options that the resulting effect does not have.

@@ -133,11 +133,10 @@ For each feature:
 
 ## Immediate next action
 
-The command-line tool covers every feature the official driver offers for this keyboard, tested over the cable; `ak820 --help` lists them. Reading and the main changes also work over the wireless receiver; music lighting and screen pictures need the cable. Next, in this order:
+The command-line tool and the window app cover every feature the official driver offers for this keyboard, tested over the cable. Reading and the main changes also work over the wireless receiver; music lighting and screen pictures need the cable. Next, in this order:
 
-1. Plug the cable back in and check that everything still works.
-2. Build the window app on the same keyboard code.
-3. Package both.
+1. Let the user try the window app, and fix what they find.
+2. Package both programs, with a menu entry and the permission rule.
 
 Get the user's approval before the first write to any new region. Backups are in `backups/`, which Git ignores because macros can contain passwords.
 
