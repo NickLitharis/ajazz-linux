@@ -14,7 +14,7 @@ use std::os::unix::fs::OpenOptionsExt;
 use std::process::ExitCode;
 
 use keyboard::{Backup, Keyboard};
-use keys::{Key, Layer};
+use keys::{Entry, Key, Layer};
 use lighting::{Change, EFFECTS};
 use settings::Setting;
 
@@ -46,6 +46,18 @@ Usage: ak820 <command>
                   Remap a key. Examples: key home end, key fn+home ctrl+c.
   key <key> default
                   Put back a key's factory action.
+
+  key <key> tap:<key>,hold:<key>
+                  Do one thing when tapped and another when held. Add :300 to
+                  count as held after 300 ms; the normal time is 400.
+                  Example: key caps-lock tap:esc,hold:ctrl
+  key <key> toggle:<key>
+                  A tap keeps the key pressed until you tap again. Holding it
+                  works as usual.
+  pair <key> <key> <last | first | second | neither>
+                  Choose which key counts while both are held, for example
+                  for moving in games: pair a d last
+  unpair <key>    Put back a key and its partner.
 
   macros          Show the stored macros.
   macro <1-100> <step>...
@@ -86,6 +98,8 @@ fn main() -> ExitCode {
             Ok(())
         }
         ["key", name, action] => remap(name, action),
+        ["pair", first, second, mode] => pair(first, second, mode),
+        ["unpair", name] => unpair(name),
         ["macros"] => list_macros(),
         ["macro", number, "clear"] => set_macro(number, None),
         ["macro", number, ref steps @ ..] if !steps.is_empty() => set_macro(number, Some(steps)),
@@ -295,6 +309,8 @@ fn actions() {
     }
     println!("\nCombinations: one or two of ctrl, shift, alt, win, then a key, like ctrl+shift+t");
     println!("Macros: macro:1, macro:1:x5 or macro:1:loop");
+    println!("Tap and hold: tap:esc,hold:ctrl or tap:esc,hold:ctrl:300");
+    println!("Stay pressed until tapped again: toggle:c");
 }
 
 fn macro_space(keyboard: &Keyboard<File>) -> Result<u16, String> {
@@ -386,13 +402,61 @@ fn set(setting: Setting, text: &str) -> Result<(), String> {
     Ok(())
 }
 
+fn stored_entry(keyboard: &Keyboard<File>, key: Key) -> Result<Entry, String> {
+    let table = keyboard.key_table(key.layer).map_err(|e| e.to_string())?;
+    Ok(keyboard::entry(&table, key))
+}
+
+/// Refuses to change a key that is in a pair, because its partner would stay behind.
+fn check_unpaired(keyboard: &Keyboard<File>, name: &str, key: Key) -> Result<(), String> {
+    match keys::paired(stored_entry(keyboard, key)?) {
+        Some(_) => Err(format!("{name} is in a pair; first use: unpair {name}")),
+        None => Ok(()),
+    }
+}
+
+fn pair(first: &str, second: &str, mode: &str) -> Result<(), String> {
+    let (key1, key2) = (Key::parse(first)?, Key::parse(second)?);
+    let new = keys::pair(key1, key2, mode)?;
+    let keyboard = open_keyboard()?;
+    // The mode of an existing pair can change, but a key cannot be in two pairs.
+    if keys::paired(stored_entry(&keyboard, key1)?) != keys::paired(new) {
+        check_unpaired(&keyboard, first, key1)?;
+        check_unpaired(&keyboard, second, key2)?;
+    }
+    keyboard
+        .set_keys(Layer::Base, [(key1, new), (key2, new)])
+        .map_err(|e| e.to_string())?;
+    println!("{}, confirmed", keys::describe(new));
+    Ok(())
+}
+
+fn unpair(name: &str) -> Result<(), String> {
+    let key = Key::parse(name)?;
+    let keyboard = open_keyboard()?;
+    let usages =
+        keys::paired(stored_entry(&keyboard, key)?).ok_or(format!("{name} is not in a pair"))?;
+    let [first, second] = usages.map(|usage| keys::name(usage).ok_or("the pair is not valid"));
+    let (first, second) = (first?, second?);
+    let defaults = [Key::parse(first)?, Key::parse(second)?].map(|key| (key, key.base_default()));
+    keyboard
+        .set_keys(Layer::Base, defaults)
+        .map_err(|e| e.to_string())?;
+    println!("{first} and {second} are back to normal, confirmed");
+    Ok(())
+}
+
 fn remap(name: &str, action: &str) -> Result<(), String> {
     let key = Key::parse(name)?;
     let chosen = match action {
         "default" => None,
         action => Some(keys::parse_action(action)?),
     };
+    if key.layer == Layer::Fn && chosen.is_some_and(keys::is_base_only) {
+        return Err("tap, hold and toggle do not work together with Fn".into());
+    }
     let keyboard = open_keyboard()?;
+    check_unpaired(&keyboard, name, key)?;
     let new = match chosen {
         Some(entry) => entry,
         None => keyboard.default_entry(key).map_err(|e| e.to_string())?,

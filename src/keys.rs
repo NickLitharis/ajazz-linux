@@ -9,6 +9,9 @@ const MOUSE_BUTTON: u8 = 1;
 const KEYBOARD: u8 = 2;
 const MACRO: u8 = 6;
 const COMBINATION: u8 = 7;
+const TAP_HOLD: u8 = 9;
+const TOGGLE: u8 = 10;
+const PAIR: u8 = 11;
 const FUNCTION: u8 = 13;
 
 const LEFT_CTRL: u8 = 224;
@@ -310,12 +313,15 @@ pub enum Layer {
     Fn,
 }
 
+/// What a pair of keys sends while both are held, named as users type it.
+const PAIR_MODES: [(&str, u8); 4] = [("last", 3), ("first", 1), ("second", 2), ("neither", 4)];
+
 /// A remappable key on one layer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Key {
     pub layer: Layer,
     pub position: u8,
-    usage: u8,
+    pub usage: u8,
 }
 
 impl Key {
@@ -417,6 +423,60 @@ pub fn macro_slot(entry: Entry) -> Option<u8> {
     }
 }
 
+/// The entry that both keys of a pair hold.
+pub fn pair(first: Key, second: Key, mode: &str) -> Result<Entry, String> {
+    if first.layer == Layer::Fn || second.layer == Layer::Fn {
+        return Err("keys cannot be paired with Fn".into());
+    }
+    if first == second {
+        return Err("a pair needs two different keys".into());
+    }
+    PAIR_MODES
+        .iter()
+        .find_map(|&(name, id)| (name == mode).then_some([PAIR, id, first.usage, second.usage]))
+        .ok_or(format!(
+            "the last word must be last, first, second or neither, not {mode:?}"
+        ))
+}
+
+/// The usages of the two keys in a pair.
+pub fn paired(entry: Entry) -> Option<[u8; 2]> {
+    match entry {
+        [PAIR, _, first, second] => Some([first, second]),
+        _ => None,
+    }
+}
+
+/// Whether the official driver offers this entry only without Fn.
+pub fn is_base_only(entry: Entry) -> bool {
+    matches!(entry[0], TAP_HOLD | TOGGLE | PAIR)
+}
+
+/// Parses what follows `tap:`, such as `esc,hold:ctrl` or `esc,hold:ctrl:300`.
+fn parse_tap_hold(text: &str) -> Result<Entry, String> {
+    let (tap, hold) = text
+        .split_once(",hold:")
+        .ok_or("use tap:<key>,hold:<key>, for example tap:esc,hold:ctrl")?;
+    let (hold, ms) = hold.split_once(':').unwrap_or((hold, "400"));
+    let time = ms
+        .parse::<u16>()
+        .ok()
+        .filter(|ms| (10..=1000).contains(ms) && ms % 10 == 0)
+        .ok_or(format!(
+            "the hold time must be 10 to 1000 ms in steps of 10, not {ms:?}"
+        ))?;
+    Ok([
+        TAP_HOLD,
+        parse_usage(hold)?,
+        parse_usage(tap)?,
+        (time / 10) as u8,
+    ])
+}
+
+fn parse_usage(name: &str) -> Result<u8, String> {
+    usage(name).ok_or(format!("unknown key {name:?}; see `ak820 actions`"))
+}
+
 /// Parses what follows `macro:`: a number, then optionally `:x<times>` or `:loop`.
 fn parse_macro(text: &str) -> Result<Entry, String> {
     let (number, mode) = text.split_once(':').unwrap_or((text, ""));
@@ -460,6 +520,12 @@ pub fn parse_action(text: &str) -> Result<Entry, String> {
     if let Some(text) = text.strip_prefix("macro:") {
         return parse_macro(text);
     }
+    if let Some(text) = text.strip_prefix("tap:") {
+        return parse_tap_hold(text);
+    }
+    if let Some(key) = text.strip_prefix("toggle:") {
+        return Ok([TOGGLE, parse_usage(key)?, 0, 0]);
+    }
     let parts = text
         .split('+')
         .map(|part| usage(part).ok_or(format!("unknown action {part:?}; see `ak820 actions`")))
@@ -498,6 +564,15 @@ pub fn describe(entry: Entry) -> String {
         [MACRO, slot, 0, 0] => Some(format!("macro:{}", u16::from(slot) + 1)),
         [MACRO, slot, 1, times] => Some(format!("macro:{}:x{times}", u16::from(slot) + 1)),
         [MACRO, slot, 2, 0] => Some(format!("macro:{}:loop", u16::from(slot) + 1)),
+        [TAP_HOLD, hold, tap, time] => name(tap)
+            .zip(name(hold))
+            .map(|(tap, hold)| format!("tap:{tap},hold:{hold}:{}", u16::from(time) * 10)),
+        [TOGGLE, key, 0, 0] => name(key).map(|key| format!("toggle:{key}")),
+        [PAIR, mode, first, second] => PAIR_MODES
+            .iter()
+            .find_map(|(text, id)| (*id == mode).then_some(text))
+            .zip(name(first).zip(name(second)))
+            .map(|(mode, (first, second))| format!("(pair {first} {second} {mode})")),
         [FUNCTION, a, b, c] => {
             let id = u32::from_be_bytes([0, a, b, c]);
             FUNCTIONS
@@ -606,6 +681,44 @@ mod tests {
         for bad in ["macro:", "macro:0", "macro:101", "macro:1:x0", "macro:1:2"] {
             assert!(parse_action(bad).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn encodes_advanced_keys() {
+        for (text, entry) in [
+            ("tap:esc,hold:left-ctrl:400", [9, 224, 41, 40]),
+            ("tap:a,hold:b:1000", [9, 5, 4, 100]),
+            ("toggle:c", [10, 6, 0, 0]),
+        ] {
+            assert_eq!(parse_action(text), Ok(entry));
+            assert_eq!(describe(entry), text);
+        }
+        assert_eq!(parse_action("tap:esc,hold:ctrl"), Ok([9, 224, 41, 40]));
+        for bad in [
+            "tap:esc",
+            "tap:esc,hold:",
+            "tap:a,hold:b:0",
+            "tap:a,hold:b:15",
+            "tap:a,hold:b:1010",
+            "toggle:",
+            "toggle:volume-up",
+        ] {
+            assert!(parse_action(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn encodes_pairs() {
+        let key = |name| Key::parse(name).unwrap();
+        for (mode, id) in [("last", 3), ("first", 1), ("second", 2), ("neither", 4)] {
+            let entry = pair(key("a"), key("d"), mode).unwrap();
+            assert_eq!(entry, [11, id, 4, 7]);
+            assert_eq!(describe(entry), format!("(pair a d {mode})"));
+            assert_eq!(paired(entry), Some([4, 7]));
+        }
+        assert!(pair(key("a"), key("a"), "last").is_err());
+        assert!(pair(key("a"), key("fn+d"), "last").is_err());
+        assert!(pair(key("a"), key("d"), "both").is_err());
     }
 
     #[test]

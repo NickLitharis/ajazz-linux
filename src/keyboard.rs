@@ -261,19 +261,32 @@ impl<D: AsFd> Keyboard<D> {
     /// Changes one key and confirms that the whole layer is stored as intended.
     /// Returns the previous entry.
     pub fn set_key(&self, key: Key, new: Entry) -> io::Result<Entry> {
-        let mut table = self.key_table(key.layer)?;
-        let previous = entry(&table, key);
-        if previous == new {
+        let [previous] = self.set_keys(key.layer, [(key, new)])?;
+        Ok(previous)
+    }
+
+    /// Changes several keys of `layer` in one write, and confirms the whole layer.
+    /// Returns the previous entries.
+    pub fn set_keys<const N: usize>(
+        &self,
+        layer: Layer,
+        changes: [(Key, Entry); N],
+    ) -> io::Result<[Entry; N]> {
+        let mut table = self.key_table(layer)?;
+        let previous = changes.map(|(key, _)| entry(&table, key));
+        if previous == changes.map(|(_, new)| new) {
             return Ok(previous);
         }
-        table[key.range()].copy_from_slice(&new);
-        let command = match key.layer {
+        for (key, new) in changes {
+            table[key.range()].copy_from_slice(&new);
+        }
+        let command = match layer {
             Layer::Base => Write::Keys,
             Layer::Fn => Write::FnKeys,
         };
         // The keyboard only accepts a whole layer at a time.
         self.write(command, 0, &table, true)?;
-        let stored = self.key_table(key.layer)?;
+        let stored = self.key_table(layer)?;
         let changed = table
             .chunks(4)
             .zip(stored.chunks(4))
@@ -440,7 +453,7 @@ impl Backup {
     }
 }
 
-fn entry(table: &[u8], key: Key) -> Entry {
+pub fn entry(table: &[u8], key: Key) -> Entry {
     let mut entry = [0; 4];
     entry.copy_from_slice(&table[key.range()]);
     entry
@@ -816,6 +829,27 @@ mod tests {
             assert!(writes.iter().all(|r| r[1] == command));
             assert!(writes[..9].iter().all(|r| r[6] == 0) && writes[9][6] == 1);
         }
+    }
+
+    #[test]
+    fn changes_two_keys_in_one_write() {
+        let [a, d] = ["a", "d"].map(|name| Key::parse(name).unwrap());
+        let new = [11, 3, 4, 7];
+        let (_, requests, after) = with_fake(
+            memory(),
+            |_| {},
+            |keyboard| {
+                keyboard
+                    .set_keys(Layer::Base, [(a, new), (d, new)])
+                    .unwrap()
+            },
+        );
+        let mut expected = memory();
+        for key in [a, d] {
+            expected[2][key.range()].copy_from_slice(&new);
+        }
+        assert_eq!(after, expected);
+        assert_eq!(requests.iter().filter(|r| r[1] == 0x22).count(), 10);
     }
 
     #[test]

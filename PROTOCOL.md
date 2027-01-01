@@ -115,11 +115,15 @@ Key entries, 4 bytes each (names and positions are in `src/keys.rs`):
 | Media | `03 <consumer usage, little-endian> 00` |
 | Macro | `06 <slot> <mode> <times>`. Mode 0 runs once, 1 runs `times` times, 2 repeats until the key is pressed again |
 | Combination | `07 <modifier usage> <second modifier or 0> <key usage>` |
+| Tap and hold (`MT`) | `09 <held usage> <tapped usage> <hold time / 10 ms>`; 10-1000 ms, default 400 |
+| Toggle (`TGL`) | `0A <usage> 00 00` |
+| Pair (`SOCD`) | `0B <mode> <first usage> <second usage>`, the same on both keys. While both are held: 1 first wins, 2 second wins, 3 last pressed wins, 4 neither. Default 3 |
 | Built-in function | `0D <number, big-endian>`; function 1, on Fn+Space, is factory reset |
 | Newer functions | first byte `80` or above |
 
 - A layer is written whole, in ten frames. The driver writes zeros for keys it has not changed; our tool writes back what it read.
 - The Fn key itself, and Fn with F1-F12, cannot be remapped.
+- The driver offers tap and hold, toggle and pairs on the base layer only. Its `CB` is the combination above.
 - Our keyboard's base layer equals the standard layout, and its Fn layer equals the factory defaults (`1C`), except entry 127, which holds `00 00 AA 55` in the stored tables.
 - Fn entry 25 (the 9 key) holds `FE FF D9 FF`, also in the factory defaults. Its meaning is unknown.
 - The driver has no action that disables a key. `02 00 00 00` does not: the keyboard stores it but the key keeps its normal function (tested on Home). Our `none` action is `01 01 00 00`, a mouse press with no button, which does disable the key (tested on Home).
