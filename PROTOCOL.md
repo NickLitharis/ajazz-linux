@@ -5,7 +5,7 @@ Source: static reading of AJAZZ's official web driver, `layout-classic-BmdWR_Ua.
 Hashes for all 83 saved scripts: [manifest](evidence/web-driver-manifest-20270101.json).
 The scripts are vendor code and are kept outside this repository.
 
-**Tested on the keyboard over USB (2027-01-01):** every read in this document except the default base layer (`1F`). Two full passes returned identical data. The lighting write (`23`) also works: the user saw brightness, colors, effects, off, and waves moving right (0) and left (1). The base-layer key write (`22`) works: the user typed with a remapped key, and the original table was restored. All other write details are from the driver's code only.
+**Tested on the keyboard over USB (2027-01-01):** every read in this document except the default base layer (`1F`). Two full passes returned identical data. The lighting write (`23`) also works: the user saw brightness, colors, effects, off, and waves moving right (0) and left (1). The base-layer key write (`22`) works: the user typed with a remapped key, and the original table was restored. The Fn-layer write (`26`) works: Fn+J changed the volume, and J alone, Fn+Up and Fn+Down kept their functions. All other write details are from the driver's code only.
 
 ## Device match
 
@@ -122,7 +122,8 @@ Key entries, 4 bytes each (names and positions are in `src/keys.rs`):
 - The Fn key itself, and Fn with F1-F12, cannot be remapped.
 - Our keyboard's base layer equals the standard layout, and its Fn layer equals the factory defaults (`1C`), except entry 127, which holds `00 00 AA 55` in the stored tables.
 - Fn entry 25 (the 9 key) holds `FE FF D9 FF`, also in the factory defaults. Its meaning is unknown.
-- `02 00 00 00`, our `none` action, sends HID usage 0, which means no key. The driver does not offer it.
+- The driver has no action that disables a key. `02 00 00 00` does not: the keyboard stores it but the key keeps its normal function (tested on Home). Our `none` action is `01 01 00 00`, a mouse press with no button, which does disable the key (tested on Home).
+- Also tested on Home: media (`volume-down`), combination (`ctrl+a`), and mouse button (`mouse-right`).
 
 Settings offsets: 1 Win-key/Alt-Tab/Alt-F4 lock bits, 2 Fn switch, 3 sleep time, 4 key delay, 5 report rate, 6 system mode, 7 screen time display, 8-9 dead zones, 11 stability, 14 auto calibration, 15 single-key wakeup, 16 push-button mode, 17 NKRO, 18-19 wireless report rate, 20 power mode, 21-22 gamepad, 23 office mode, 24 light position. Ours held sleep 5, key delay 2, report rate 6, all others 0.
 

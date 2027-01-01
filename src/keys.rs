@@ -240,7 +240,8 @@ const POSITIONS: &[(u8, u8)] = &[
 
 /// Mouse and media actions.
 const OTHER: &[(&str, Entry)] = &[
-    ("none", [KEYBOARD, 0, 0, 0]),
+    // A mouse press with no button. The keyboard treats `02 00 00 00` as the default key.
+    ("none", [1, 1, 0, 0]),
     ("mouse-left", [1, 1, 1, 0]),
     ("mouse-right", [1, 1, 2, 0]),
     ("mouse-middle", [1, 1, 4, 0]),
