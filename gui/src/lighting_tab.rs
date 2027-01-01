@@ -191,13 +191,7 @@ impl App {
             );
             ui.add_space(4.0);
         }
-        if let Some(level) = level(
-            ui,
-            "Brightness",
-            lighting.brightness(),
-            0..=MAX_BRIGHTNESS,
-            2,
-        ) {
+        if let Some(level) = level(ui, "Brightness", lighting.brightness(), 0..=MAX_BRIGHTNESS) {
             let change = Change {
                 brightness: Some(level),
                 ..Change::default()
@@ -205,7 +199,7 @@ impl App {
             self.change(lighting, change);
         }
         if effect.speed
-            && let Some(level) = level(ui, "Speed", lighting.speed(), 1..=6, 1)
+            && let Some(level) = level(ui, "Speed", lighting.speed(), 1..=6)
         {
             let change = Change {
                 speed: Some(level),
@@ -298,20 +292,14 @@ impl App {
 }
 
 /// A slider for brightness or speed. Returns the new level.
-fn level(
-    ui: &mut Ui,
-    name: &str,
-    mut level: u8,
-    range: RangeInclusive<u8>,
-    step: u8,
-) -> Option<u8> {
+fn level(ui: &mut Ui, name: &str, mut level: u8, range: RangeInclusive<u8>) -> Option<u8> {
     let slider = ui.horizontal(|ui| {
         let left = ui.cursor().min.x;
         let label = ui.label(name);
         // Puts the sliders below each other.
         ui.add_space(84.0 - (ui.cursor().min.x - left));
         ui.spacing_mut().slider_width = ui.available_width() - 48.0;
-        let slider = Slider::new(&mut level, range).step_by(step.into());
+        let slider = Slider::new(&mut level, range);
         ui.add(slider).labelled_by(label.id)
     });
     slider.inner.changed().then_some(level)

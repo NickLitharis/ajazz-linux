@@ -30,11 +30,11 @@ Usage: ak820 <command>
 
   effects         List the lighting effects and the options each one has.
   light           Show the current lighting.
-  light [effect | off] [--color <rrggbb | rainbow>] [--brightness <0-10>]
+  light [effect | off] [--color <rrggbb | rainbow>] [--brightness <0-5>]
         [--speed <1-6>] [--direction <right | left | up | down>]
                   Change the lighting. Anything you leave out stays as it is.
-  brightness <0-10>
-                  Short for: light --brightness <0-10>, in steps of 2. 0 is dark.
+  brightness <0-5>
+                  Short for: light --brightness <0-5>. 0 is dark.
   colors          Show the color stored for each key.
   color <key>... <rrggbb | off>
                   Set the color of one or more keys, or of all. The colors

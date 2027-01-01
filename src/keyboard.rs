@@ -1063,7 +1063,7 @@ mod tests {
     }
 
     fn dimmed(keyboard: &Keyboard<UnixDatagram>) -> Lighting {
-        let change = Change::parse(&["--brightness", "4"]).unwrap();
+        let change = Change::parse(&["--brightness", "2"]).unwrap();
         keyboard.lighting().unwrap().with(&change).unwrap()
     }
 
@@ -1122,7 +1122,7 @@ mod tests {
             },
             |keyboard| keyboard.set_lighting(&dimmed(keyboard)),
         );
-        assert!(result.unwrap_err().to_string().contains("brightness 10"));
+        assert!(result.unwrap_err().to_string().contains("brightness 5"));
         assert_eq!(requests.iter().filter(|r| r[1] == 0x23).count(), 1);
     }
 
