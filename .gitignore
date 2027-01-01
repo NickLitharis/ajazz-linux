@@ -1,0 +1,5 @@
+/target
+/backups
+# Large raw analysis output, kept locally only
+/evidence/rea-static-inspection.json
+/evidence/phase2-native-transport-trace-20270101.json

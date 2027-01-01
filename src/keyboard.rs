@@ -1,0 +1,691 @@
+//! Typed reads from an open control interface.
+
+use std::collections::HashMap;
+use std::fmt::Write as _;
+use std::io;
+use std::os::fd::AsFd;
+use std::time::Duration;
+
+use crate::hidraw::transact;
+use crate::keys::{Entry, Key, Layer};
+use crate::lighting::Lighting;
+use crate::protocol::{CHUNK_LEN, DeviceInfo, Read, Write, payload, request, write_request};
+
+const READ_TIMEOUT: Duration = Duration::from_millis(500);
+const WRITE_TIMEOUT: Duration = Duration::from_secs(2);
+const MACRO_INDEX_LEN: usize = 400;
+const KEY_TABLE_LEN: usize = 512;
+
+pub struct Keyboard<D>(pub D);
+
+/// Everything the keyboard stores that the user can change, except screen images.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Backup {
+    pub settings: Vec<u8>,
+    pub keys: Vec<u8>,
+    pub fn_keys: Vec<u8>,
+    pub lighting: Lighting,
+    pub key_colors: Vec<u8>,
+    pub macro_index: Vec<u8>,
+    /// Slot number and stored block, header included.
+    pub macros: Vec<(usize, Vec<u8>)>,
+}
+
+impl<D: AsFd> Keyboard<D> {
+    pub fn device_info(&self) -> io::Result<(DeviceInfo, Vec<u8>)> {
+        let raw = self.read(Read::DeviceInfo, 0, DeviceInfo::LEN)?;
+        let info = DeviceInfo::parse(raw.as_slice().try_into().map_err(io::Error::other)?);
+        if info.vendor_id != 0x0C45 {
+            return Err(invalid(format!(
+                "reply names vendor {:04x}, not 0c45",
+                info.vendor_id
+            )));
+        }
+        Ok((info, raw))
+    }
+
+    /// Reads the whole configuration. `macro_space` comes from the device info.
+    pub fn backup(&self, macro_space: u16) -> io::Result<Backup> {
+        let settings = self.read(Read::Settings, 0, 56)?;
+        let keys = self.read(Read::Keys, 0, 512)?;
+        let fn_keys = self.read(Read::FnKeys, 0, 512)?;
+        let lighting = self.lighting()?;
+        let key_colors = self.read(Read::KeyColors, 0, 512)?;
+        let macro_index = self.read(Read::Macros, 0, MACRO_INDEX_LEN)?;
+        let mut macros = Vec::new();
+        for (slot, entry) in macro_index.as_chunks::<4>().0.iter().enumerate() {
+            let address = u32::from_le_bytes(*entry);
+            if address != 0 {
+                macros.push((slot, self.read_macro(slot, address, macro_space)?));
+            }
+        }
+        Ok(Backup {
+            settings,
+            keys,
+            fn_keys,
+            lighting,
+            key_colors,
+            macro_index,
+            macros,
+        })
+    }
+
+    fn read_macro(&self, slot: usize, address: u32, space: u16) -> io::Result<Vec<u8>> {
+        let outside = || {
+            invalid(format!(
+                "macro {slot} at {address:#x} is outside macro memory"
+            ))
+        };
+        let start = u16::try_from(address).map_err(|_| outside())?;
+        let available = usize::from(space).saturating_sub(start.into());
+        if usize::from(start) < MACRO_INDEX_LEN || available < 4 {
+            return Err(outside());
+        }
+        let mut block = self.read(Read::Macros, start, 4)?;
+        // The header counts two per event; each event takes four bytes.
+        let events = usize::from(u16::from_le_bytes([block[0], block[1]]) / 2);
+        if 4 + events * 4 > available {
+            return Err(outside());
+        }
+        block.extend(self.read(Read::Macros, start + 4, events * 4)?);
+        Ok(block)
+    }
+
+    fn read(&self, command: Read, address: u16, len: usize) -> io::Result<Vec<u8>> {
+        let mut data = Vec::with_capacity(len);
+        while data.len() < len {
+            let chunk = (len - data.len()).min(CHUNK_LEN);
+            let at = address + data.len() as u16;
+            let last = data.len() + chunk == len;
+            let frame = request(command, at, chunk as u8, last);
+            let context = |e: io::Error| {
+                io::Error::new(e.kind(), format!("reading {command:?} at {at:#x}: {e}"))
+            };
+            let response = transact(&self.0, &frame, READ_TIMEOUT).map_err(context)?;
+            let part = payload(&frame, &response).ok_or_else(|| {
+                let header = &response[..response.len().min(8)];
+                context(invalid(format!("unexpected reply header {header:02x?}")))
+            })?;
+            data.extend_from_slice(part);
+        }
+        Ok(data)
+    }
+
+    pub fn lighting(&self) -> io::Result<Lighting> {
+        let raw = self.read(Read::Lighting, 0, 16)?;
+        let bytes: [u8; 16] = raw.try_into().map_err(|_| invalid("bad length".into()))?;
+        Ok(bytes.into())
+    }
+
+    /// Writes the lighting and confirms it by reading it back.
+    pub fn set_lighting(&self, lighting: &Lighting) -> io::Result<()> {
+        self.write(Write::Lighting, 0, lighting.as_bytes(), true)?;
+        let stored = self.lighting()?;
+        if !stored.looks_like(lighting) {
+            return Err(invalid(format!(
+                "the keyboard accepted the change but now reports: {stored}"
+            )));
+        }
+        Ok(())
+    }
+
+    pub fn key_table(&self, layer: Layer) -> io::Result<Vec<u8>> {
+        let command = match layer {
+            Layer::Base => Read::Keys,
+            Layer::Fn => Read::FnKeys,
+        };
+        self.read(command, 0, KEY_TABLE_LEN)
+    }
+
+    /// The factory entry for `key`.
+    pub fn default_entry(&self, key: Key) -> io::Result<Entry> {
+        if key.layer == Layer::Base {
+            return Ok(key.base_default());
+        }
+        let table = self.read(Read::DefaultFnKeys, 0, KEY_TABLE_LEN)?;
+        match entry(&table, key) {
+            [0, 0, 0, 0] => Err(invalid("the keyboard gives no default for this key".into())),
+            entry => Ok(entry),
+        }
+    }
+
+    /// Changes one key and confirms that the whole layer is stored as intended.
+    /// Returns the previous entry.
+    pub fn set_key(&self, key: Key, new: Entry) -> io::Result<Entry> {
+        let mut table = self.key_table(key.layer)?;
+        let previous = entry(&table, key);
+        if previous == new {
+            return Ok(previous);
+        }
+        table[key.range()].copy_from_slice(&new);
+        let command = match key.layer {
+            Layer::Base => Write::Keys,
+            Layer::Fn => Write::FnKeys,
+        };
+        // The keyboard only accepts a whole layer at a time.
+        self.write(command, 0, &table, true)?;
+        let stored = self.key_table(key.layer)?;
+        let changed = table
+            .chunks(4)
+            .zip(stored.chunks(4))
+            .filter(|(a, b)| a != b);
+        match changed.count() {
+            0 => Ok(previous),
+            count => Err(invalid(format!(
+                "{count} keys are not stored as intended; restore a backup"
+            ))),
+        }
+    }
+
+    /// Writes one region of `backup` to the keyboard.
+    pub fn restore(&self, region: Write, backup: &Backup) -> io::Result<()> {
+        let data = match region {
+            Write::Settings => &backup.settings,
+            Write::Keys => &backup.keys,
+            Write::FnKeys => &backup.fn_keys,
+            Write::KeyColors => &backup.key_colors,
+            Write::Lighting => {
+                return self.write(region, 0, backup.lighting.as_bytes(), true);
+            }
+            Write::Macros => {
+                // As in the official driver, only the data after the index is marked as last.
+                self.write(region, 0, &backup.macro_index, false)?;
+                let blocks = backup.macro_blocks().map_err(invalid)?;
+                if blocks.is_empty() {
+                    return Ok(());
+                }
+                return self.write(region, MACRO_INDEX_LEN as u16, &blocks, true);
+            }
+        };
+        self.write(region, 0, data, true)
+    }
+
+    fn write(&self, command: Write, address: u16, data: &[u8], commit: bool) -> io::Result<()> {
+        let count = data.len().div_ceil(CHUNK_LEN);
+        for (i, chunk) in data.chunks(CHUNK_LEN).enumerate() {
+            let at = address + (i * CHUNK_LEN) as u16;
+            let frame = write_request(command, at, chunk, commit && i + 1 == count);
+            transact(&self.0, &frame, WRITE_TIMEOUT).map_err(|e| {
+                io::Error::new(e.kind(), format!("writing {command:?} at {at:#x}: {e}"))
+            })?;
+        }
+        Ok(())
+    }
+}
+
+impl Backup {
+    /// One `name hex` line per region.
+    pub fn to_text(&self, info: &DeviceInfo, raw_info: &[u8]) -> String {
+        let mut text = format!("ak820-backup 1\nfirmware {}\n", info.firmware);
+        let mut line = |name: &str, data: &[u8]| {
+            text.push_str(name);
+            text.push(' ');
+            for byte in data {
+                write!(text, "{byte:02x}").expect("writing to a String cannot fail");
+            }
+            text.push('\n');
+        };
+        line("device-info", raw_info);
+        line("settings", &self.settings);
+        line("keys", &self.keys);
+        line("fn-keys", &self.fn_keys);
+        line("lighting", self.lighting.as_bytes());
+        line("key-colors", &self.key_colors);
+        line("macro-index", &self.macro_index);
+        for (slot, data) in &self.macros {
+            line(&format!("macro-{slot}"), data);
+        }
+        text
+    }
+
+    /// Parses and fully checks a saved backup. Also returns its firmware version.
+    pub fn from_text(text: &str) -> Result<(String, Self), String> {
+        let mut lines = text.lines();
+        if lines.next() != Some("ak820-backup 1") {
+            return Err("not an ak820 backup, or made by a newer version".into());
+        }
+        let mut fields = HashMap::new();
+        for line in lines {
+            let (name, value) = line.split_once(' ').ok_or("malformed line")?;
+            if fields.insert(name, value).is_some() {
+                return Err(format!("{name} appears twice"));
+            }
+        }
+        let mut take = |name: &str| fields.remove(name).ok_or(format!("{name} is missing"));
+        let firmware = take("firmware")?.to_owned();
+        let mut region = |name: &str, len: usize| {
+            let data = parse_hex(take(name)?).ok_or(format!("{name} is not valid hex"))?;
+            if data.len() != len {
+                return Err(format!("{name} has {} bytes, not {len}", data.len()));
+            }
+            Ok(data)
+        };
+        region("device-info", DeviceInfo::LEN)?;
+        let lighting: [u8; 16] = region("lighting", 16)?
+            .try_into()
+            .map_err(|_| "lighting has the wrong length")?;
+        let mut backup = Self {
+            settings: region("settings", 56)?,
+            keys: region("keys", 512)?,
+            fn_keys: region("fn-keys", 512)?,
+            lighting: lighting.into(),
+            key_colors: region("key-colors", 512)?,
+            macro_index: region("macro-index", MACRO_INDEX_LEN)?,
+            macros: Vec::new(),
+        };
+        for slot in 0..MACRO_INDEX_LEN / 4 {
+            if let Some(value) = fields.remove(format!("macro-{slot}").as_str()) {
+                let data = parse_hex(value).ok_or(format!("macro-{slot} is not valid hex"))?;
+                backup.macros.push((slot, data));
+            }
+        }
+        if let Some(name) = fields.keys().next() {
+            return Err(format!("unknown entry {name}"));
+        }
+        backup.macro_blocks()?;
+        Ok((firmware, backup))
+    }
+
+    /// Regions whose contents differ from `other`.
+    pub fn differences(&self, other: &Self) -> Vec<Write> {
+        [
+            (Write::Settings, self.settings != other.settings),
+            (Write::Keys, self.keys != other.keys),
+            (Write::FnKeys, self.fn_keys != other.fn_keys),
+            (Write::Lighting, self.lighting != other.lighting),
+            (Write::KeyColors, self.key_colors != other.key_colors),
+            (
+                Write::Macros,
+                (&self.macro_index, &self.macros) != (&other.macro_index, &other.macros),
+            ),
+        ]
+        .into_iter()
+        .filter_map(|(region, differs)| differs.then_some(region))
+        .collect()
+    }
+
+    /// Macro memory after the index, with each block at the address the index gives it.
+    fn macro_blocks(&self) -> Result<Vec<u8>, String> {
+        let mut macros = self.macros.iter();
+        let mut memory = Vec::new();
+        for (slot, entry) in self.macro_index.as_chunks::<4>().0.iter().enumerate() {
+            let address = u32::from_le_bytes(*entry) as usize;
+            if address == 0 {
+                continue;
+            }
+            let bad = || format!("macro {slot} does not match the macro index");
+            let (_, block) = macros.next().filter(|(s, _)| *s == slot).ok_or_else(bad)?;
+            let header = block.first_chunk::<4>().ok_or_else(bad)?;
+            let events = usize::from(u16::from_le_bytes([header[0], header[1]]) / 2);
+            let start = address.checked_sub(MACRO_INDEX_LEN).ok_or_else(bad)?;
+            if block.len() != 4 + events * 4 || address + block.len() > usize::from(u16::MAX) {
+                return Err(bad());
+            }
+            let end = start + block.len();
+            memory.resize(memory.len().max(end), 0);
+            memory[start..end].copy_from_slice(block);
+        }
+        if macros.next().is_some() {
+            return Err("the backup has a macro that its index does not list".into());
+        }
+        Ok(memory)
+    }
+
+    /// Bytes of macro memory this backup needs.
+    pub fn macro_space_needed(&self) -> Result<usize, String> {
+        Ok(MACRO_INDEX_LEN + self.macro_blocks()?.len())
+    }
+}
+
+fn entry(table: &[u8], key: Key) -> Entry {
+    let mut entry = [0; 4];
+    entry.copy_from_slice(&table[key.range()]);
+    entry
+}
+
+fn parse_hex(text: &str) -> Option<Vec<u8>> {
+    let (pairs, rest) = text.as_bytes().as_chunks::<2>();
+    if !rest.is_empty() {
+        return None;
+    }
+    let digit = |b: u8| char::from(b).to_digit(16).map(|d| d as u8);
+    pairs
+        .iter()
+        .map(|[high, low]| Some(digit(*high)? << 4 | digit(*low)?))
+        .collect()
+}
+
+fn invalid(message: String) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, message)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::lighting::Change;
+    use crate::protocol::tests::captured_device_info;
+    use std::os::unix::net::UnixDatagram;
+    use std::thread;
+
+    /// A fake keyboard's stored regions, indexed by the low digit of the command.
+    type Memory = [Vec<u8>; 7];
+
+    fn memory() -> Memory {
+        let region = |len: usize, seed: u8| (0..len).map(|i| i as u8 ^ seed).collect();
+        let mut macros = vec![0; 3072];
+        macros[8..12].copy_from_slice(&400u32.to_le_bytes()); // slot 2
+        macros[400..402].copy_from_slice(&40u16.to_le_bytes()); // 20 events need two frames
+        for (i, byte) in macros[404..484].iter_mut().enumerate() {
+            *byte = i as u8 + 1;
+        }
+        let mut lighting = vec![0; 16];
+        lighting[..12].copy_from_slice(&[11, 0xFF, 0xFF, 0xFF, 0, 0, 0, 0, 1, 6, 3, 0]);
+        [
+            captured_device_info()[8..56].to_vec(),
+            region(56, 1),
+            region(512, 2),
+            lighting,
+            region(512, 4),
+            macros,
+            region(512, 6),
+        ]
+    }
+
+    /// Runs `test` against a fake keyboard. `tamper` can change each reply.
+    /// Returns the result, every request sent, and the final memory.
+    fn with_fake<T>(
+        mut memory: Memory,
+        tamper: fn(&mut [u8]),
+        test: impl FnOnce(&Keyboard<UnixDatagram>) -> T,
+    ) -> (T, Vec<Vec<u8>>, Memory) {
+        let (host, device) = UnixDatagram::pair().unwrap();
+        let fake = thread::spawn(move || {
+            let mut requests = Vec::new();
+            let mut buffer = [0; 128];
+            while let Ok(len @ 1..) = device.recv(&mut buffer) {
+                let request = buffer[1..len].to_vec();
+                let mut reply = vec![0; 64];
+                reply[0] = 0x55;
+                reply[1..5].copy_from_slice(&request[1..5]);
+                let count = usize::from(request[2]);
+                let at = usize::from(u16::from_le_bytes([request[3], request[4]]));
+                let mut defaults = vec![0xD0; 512];
+                let region = match request[1] {
+                    0x1C => &mut defaults,
+                    command => &mut memory[usize::from(command & 0xF)],
+                };
+                let stored = &mut region[at..at + count];
+                match request[1] >> 4 {
+                    1 => reply[8..8 + count].copy_from_slice(stored),
+                    2 => stored.copy_from_slice(&request[8..8 + count]),
+                    _ => panic!("unexpected command {:#x}", request[1]),
+                }
+                tamper(&mut reply);
+                requests.push(request);
+                if device.send(&reply).is_err() {
+                    break;
+                }
+            }
+            (requests, memory)
+        });
+        let keyboard = Keyboard(host);
+        let result = test(&keyboard);
+        keyboard.0.send(&[]).unwrap(); // ends the fake's loop
+        let (requests, memory) = fake.join().unwrap();
+        (result, requests, memory)
+    }
+
+    fn backup_of(memory: Memory) -> Backup {
+        with_fake(memory, |_| {}, |keyboard| keyboard.backup(3072).unwrap()).0
+    }
+
+    fn text_of(memory: Memory) -> String {
+        let info = DeviceInfo::parse(memory[0].as_slice().try_into().unwrap());
+        let raw = memory[0].clone();
+        backup_of(memory).to_text(&info, &raw)
+    }
+
+    #[test]
+    fn backs_up_every_region_using_only_read_commands() {
+        let (backup, requests, _) =
+            with_fake(memory(), |_| {}, |keyboard| keyboard.backup(3072).unwrap());
+        let [_, settings, keys, lighting, key_colors, macros, fn_keys] = memory();
+        assert_eq!(backup.settings, settings);
+        assert_eq!(backup.keys, keys);
+        assert_eq!(backup.fn_keys, fn_keys);
+        let lighting: [u8; 16] = lighting.try_into().unwrap();
+        assert_eq!(backup.lighting, lighting.into());
+        assert_eq!(backup.key_colors, key_colors);
+        assert_eq!(backup.macros, [(2, macros[400..484].to_vec())]);
+        assert!(requests.iter().all(|r| (0x10..=0x16).contains(&r[1])));
+
+        let keys: Vec<_> = requests.iter().filter(|r| r[1] == 0x12).collect();
+        assert_eq!(keys.len(), 10);
+        assert_eq!(keys[9][2..7], [8, 0xF8, 0x01, 0, 1]);
+        assert!(keys[..9].iter().all(|r| r[2] == 56 && r[6] == 0));
+    }
+
+    #[test]
+    fn rejects_macros_outside_memory() {
+        for (address, header) in [(0xFFFF_FFFF, 0), (100, 0), (3070, 0), (3000, 0xFFFF)] {
+            let mut memory = memory();
+            memory[5] = vec![0; 3072];
+            memory[5][..4].copy_from_slice(&u32::to_le_bytes(address));
+            if header != 0 {
+                memory[5][3000..3002].copy_from_slice(&u16::to_le_bytes(header));
+            }
+            let (result, ..) = with_fake(memory, |_| {}, |keyboard| keyboard.backup(3072));
+            assert_eq!(result.unwrap_err().kind(), io::ErrorKind::InvalidData);
+        }
+    }
+
+    #[test]
+    fn stops_at_the_first_reply_for_another_address() {
+        let (result, requests, _) = with_fake(
+            memory(),
+            |reply| {
+                if reply[1] == 0x12 {
+                    reply[3] = 0;
+                }
+            },
+            |keyboard| keyboard.backup(3072),
+        );
+        let message = result.unwrap_err().to_string();
+        assert!(message.starts_with("reading Keys at 0x38"), "{message}");
+        assert_eq!(requests.len(), 3);
+    }
+
+    fn dimmed(keyboard: &Keyboard<UnixDatagram>) -> Lighting {
+        let change = Change::parse(&["--brightness", "3"]).unwrap();
+        keyboard.lighting().unwrap().with(&change).unwrap()
+    }
+
+    #[test]
+    fn lighting_is_written_once_and_read_back() {
+        let (_, requests, after) = with_fake(
+            memory(),
+            |_| {},
+            |keyboard| keyboard.set_lighting(&dimmed(keyboard)).unwrap(),
+        );
+        let commands: Vec<_> = requests.iter().map(|r| r[1]).collect();
+        assert_eq!(commands, [0x13, 0x23, 0x13]);
+        assert_eq!(requests[1][..8], [0xAA, 0x23, 16, 0, 0, 0, 1, 0]);
+        let written = [
+            11, 0xFF, 0xFF, 0xFF, 0xFF, 0, 0, 0, 1, 3, 3, 0, 0, 0, 0xAA, 0x55,
+        ];
+        assert_eq!(requests[1][8..24], written);
+        let mut expected = memory();
+        expected[3] = written.to_vec();
+        assert_eq!(after, expected);
+    }
+
+    #[test]
+    fn accepts_the_color_the_keyboard_stores_for_rainbow() {
+        let whiten = |reply: &mut [u8]| {
+            if reply[1] == 0x13 && reply[8 + 8] == 1 {
+                reply[9..12].fill(0xFF);
+            }
+        };
+        let set = |args: &'static [&str]| {
+            move |keyboard: &Keyboard<UnixDatagram>| {
+                let blue = Lighting::from([1, 0, 0, 255, 0, 0, 0, 0, 0, 6, 3, 0, 0, 0, 0, 0]);
+                keyboard.set_lighting(&blue.with(&Change::parse(args).unwrap()).unwrap())
+            }
+        };
+        let (rainbow, ..) = with_fake(memory(), whiten, set(&["waves", "--color", "rainbow"]));
+        rainbow.unwrap();
+        // A wrong color still fails when the effect shows it.
+        let redden = |reply: &mut [u8]| {
+            if reply[1] == 0x13 {
+                reply[9] = 0xFF;
+            }
+        };
+        let (single, ..) = with_fake(memory(), redden, set(&["waves"]));
+        assert!(single.is_err());
+    }
+
+    #[test]
+    fn reports_lighting_that_did_not_stick() {
+        let (result, requests, _) = with_fake(
+            memory(),
+            |reply| {
+                if reply[1] == 0x13 {
+                    reply[8 + 9] = 6;
+                }
+            },
+            |keyboard| keyboard.set_lighting(&dimmed(keyboard)),
+        );
+        assert!(result.unwrap_err().to_string().contains("brightness 6"));
+        assert_eq!(requests.iter().filter(|r| r[1] == 0x23).count(), 1);
+    }
+
+    #[test]
+    fn remapping_changes_only_that_key() {
+        for (name, command, region) in [("home", 0x22, 2), ("fn+home", 0x26, 6)] {
+            let (previous, requests, after) = with_fake(
+                memory(),
+                |_| {},
+                |keyboard| {
+                    keyboard
+                        .set_key(Key::parse(name).unwrap(), [2, 0, 77, 0])
+                        .unwrap()
+                },
+            );
+            let mut expected = memory();
+            assert_eq!(previous, expected[region][416..420]);
+            expected[region][416..420].copy_from_slice(&[2, 0, 77, 0]);
+            assert_eq!(after, expected);
+            let writes: Vec<_> = requests.iter().filter(|r| r[1] >> 4 == 2).collect();
+            assert_eq!(writes.len(), 10);
+            assert!(writes.iter().all(|r| r[1] == command));
+            assert!(writes[..9].iter().all(|r| r[6] == 0) && writes[9][6] == 1);
+        }
+    }
+
+    #[test]
+    fn remapping_to_the_current_action_writes_nothing() {
+        let (_, requests, _) = with_fake(
+            memory(),
+            |_| {},
+            |keyboard| {
+                let key = Key::parse("home").unwrap();
+                let current = entry(&memory()[2], key);
+                keyboard.set_key(key, current).unwrap()
+            },
+        );
+        assert!(requests.iter().all(|r| r[1] == 0x12));
+    }
+
+    #[test]
+    fn reports_keys_that_did_not_stick() {
+        let (result, ..) = with_fake(
+            memory(),
+            |reply| {
+                if reply[1] == 0x12 && reply[3] == 0 {
+                    reply[8] ^= 1;
+                }
+            },
+            |keyboard| {
+                let wrong = [9, 9, 9, 9];
+                keyboard.set_key(Key::parse("home").unwrap(), wrong)
+            },
+        );
+        // The fake flips one bit on every read, so key 0 never reads back as written.
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn defaults_come_from_the_right_place() {
+        let ((base, function), requests, _) = with_fake(
+            memory(),
+            |_| {},
+            |keyboard| {
+                let default = |name| keyboard.default_entry(Key::parse(name).unwrap()).unwrap();
+                (default("home"), default("fn+home"))
+            },
+        );
+        assert_eq!(base, [2, 0, 74, 0]);
+        assert_eq!(function, [0xD0; 4]);
+        assert!(requests.iter().all(|r| r[1] == 0x1C));
+    }
+
+    #[test]
+    fn saved_backup_restores_every_region() {
+        let text = text_of(memory());
+        let (firmware, saved) = Backup::from_text(&text).unwrap();
+        assert_eq!(firmware, "1.20");
+        assert_eq!(saved, backup_of(memory()));
+
+        let mut blank = memory();
+        blank[1..].iter_mut().for_each(|region| region.fill(0));
+        let (_, requests, after) = with_fake(
+            blank,
+            |_| {},
+            |keyboard| {
+                let current = keyboard.backup(3072).unwrap();
+                let regions = saved.differences(&current);
+                assert_eq!(regions.len(), 6);
+                for region in regions {
+                    keyboard.restore(region, &saved).unwrap();
+                }
+            },
+        );
+        assert!(saved.differences(&backup_of(after)).is_empty());
+        let macros: Vec<_> = requests.iter().filter(|r| r[1] == 0x25).collect();
+        assert!(macros[..8].iter().all(|r| r[6] == 0)); // index
+        assert_eq!(macros[8][3..7], [0x90, 0x01, 0, 0]); // address 400
+        assert_eq!(macros[9][6], 1);
+        assert_eq!(macros.len(), 10);
+    }
+
+    #[test]
+    fn only_changed_regions_differ() {
+        let saved = backup_of(memory());
+        let mut dimmed = memory();
+        dimmed[3][9] = 3;
+        assert_eq!(saved.differences(&backup_of(dimmed)), [Write::Lighting]);
+        let mut constants = memory();
+        constants[3][14] = 0xAA;
+        assert!(saved.differences(&backup_of(constants)).is_empty());
+    }
+
+    #[test]
+    fn rejects_damaged_backup_files() {
+        let good = text_of(memory());
+        assert!(Backup::from_text(&good).is_ok());
+        let lighting = good.lines().find(|l| l.starts_with("lighting")).unwrap();
+        for bad in [
+            String::new(),
+            good.replace("ak820-backup 1", "ak820-backup 2"),
+            good.replace(lighting, ""),
+            good.replace(lighting, &lighting[..lighting.len() - 2]),
+            good.replace(lighting, &lighting.replace('b', "z")),
+            good.replace("macro-2 ", "macro-3 "),
+            good[..good.len() - 3].to_owned(),
+            format!("{good}{lighting}\n"),
+            format!("{good}extra 00\n"),
+        ] {
+            assert!(Backup::from_text(&bad).is_err(), "{bad:.80}");
+        }
+    }
+}

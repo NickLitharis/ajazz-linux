@@ -1,0 +1,514 @@
+{
+ "source": "https://ajazz.driveall.cn/",
+ "retrieved": "2027-01-01",
+ "index_last_modified": "Wed, 30 Dec 2026 08:30:12 GMT",
+ "index_sha256": "e78de5a63aaacde395ed6086c13abc2f84ab629874e30861938c99475478ffb3",
+ "local_copy": "/mnt/Storage/rea/ajazz-web-driver",
+ "note": "Vendor code; hashes only, not redistributed. Chunks found by following import strings; unreferenced files may exist.",
+ "files": [
+  {
+   "url": "https://ajazz.driveall.cn/assets/advancedKeys-BEt5iQNb.js",
+   "file": "advancedKeys-BEt5iQNb.js",
+   "bytes": 2600,
+   "sha256": "7085c164548c37104bcf870f05967077f07b2cfe2340146df8fb6832e4bb93d1"
+  },
+  {
+   "url": "https://ajazz.driveall.cn/assets/advancedPane-DJBcmRfI.js",
+   "file": "advancedPane-DJBcmRfI.js",
+   "bytes": 5188,
+   "sha256": "4b58563ea005149d62e99b8f6bef602666e2f02146e8c921f3995c9c35371a9b"
+  },
+  {
+   "url": "https://ajazz.driveall.cn/assets/advancedSelect-CVMobmAX.js",
+   "file": "advancedSelect-CVMobmAX.js",
+   "bytes": 2502,
+   "sha256": "b0fae9bf50935924525eb388940b4b4c4a3567837b08df05061e728e7822c5aa"
+  },
+  {
+   "url": "https://ajazz.driveall.cn/assets/ar-CIOQ9bkk.js",
+   "file": "ar-CIOQ9bkk.js",
+   "bytes": 131044,
+   "sha256": "e4a3fb5f64d446db3768b5ed0d59912fd67ab8da80c279b7c95ad8103f33f9b1"
+  },
+  {
+   "url": "https://ajazz.driveall.cn/assets/calibrationDrawer-zq_jID-t.js",
+   "file": "calibrationDrawer-zq_jID-t.js",
+   "bytes": 6976,
+   "sha256": "bcb7eddf06c8edeb3d3c421ae1e7d3df0eea0c014886c3cf20559bdc8160f9ad"
+  },
+  {
+   "url": "https://ajazz.driveall.cn/assets/cb-BPybXKlp.js",
+   "file": "cb-BPybXKlp.js",
+   "bytes": 4616,
+   "sha256": "989cfc8a8ca612a006eae39ad905ac050f2c4d692bf579812a28cd24ec3bf420"
+  },
+  {
+   "url": "https://ajazz.driveall.cn/assets/characters-BhzBtneh.js",
+   "file": "characters-BhzBtneh.js",
+   "bytes": 4023,
+   "sha256": "7d2dc8ce298a52e9db151fced74b771b0c2a034eb07296a27f82bf8f6619ee75"
+  },
+  {
+   "url": "https://ajazz.driveall.cn/assets/classic-BX-WqMFl.js",
+   "file": "classic-BX-WqMFl.js",
+   "bytes": 12828,
+   "sha256": "2b539bd024dc6b1a47154b1d89c35b97f03b97a4825d88a88f8d3edb69615b23"
+  },
+  {
+   "url": "https://ajazz.driveall.cn/assets/colorPicker-2abcP63M.js",
+   "file": "colorPicker-2abcP63M.js",
+   "bytes": 2662,
+   "sha256": "45a874a9b56b3e10e7406778e4d385fe68088297e07d88854aebf5491eb7bc7b"
+  },
+  {
+   "url": "https://ajazz.driveall.cn/assets/community-Cv6u3lzv.js",
+   "file": "community-Cv6u3lzv.js",
+   "bytes": 9594,
+   "sha256": "808b7d2174e2bac4eb9864c98d8c2225b9a6bf9343e3ff17f5fd5e8f500e570c"
+  },
+  {
+   "url": "https://ajazz.driveall.cn/assets/cs-BiUPEX25.js",
+   "file": "cs-BiUPEX25.js",
+   "bytes": 110886,
+   "sha256": "5e3d49b3b949a37a919653d73eed946c1e61aaf40b41778c7e28fbb7bc49818b"
+  },
+  {
+   "url": "https://ajazz.driveall.cn/assets/customKeys-7SSnn6op.js",
+   "file": "customKeys-7SSnn6op.js",
+   "bytes": 3248,
+   "sha256": "e3333b46b884c67b4705b42e4f0a274a254d6dcfe3ce536775f9785bc342e4b4"
+  },
+  {
+   "url": "https://ajazz.driveall.cn/assets/de-Ca7M8wqg.js",
+   "file": "de-Ca7M8wqg.js",
+   "bytes": 112295,
+   "sha256": "20d417aad1b9acd2708e9695289ce8abbbf4178a74e9a1824b142fff5b0537d3"
+  },
+  {
+   "url": "https://ajazz.driveall.cn/assets/dks-DimD03hC.js",
+   "file": "dks-DimD03hC.js",
+   "bytes": 6593,
+   "sha256": "1036452e20011c2f4a446182c250c84be2b381a9c827544089722488d80d411b"
+  },
+  {
+   "url": "https://ajazz.driveall.cn/assets/en-CJ9BNYrU.js",
+   "file": "en-CJ9BNYrU.js",
+   "bytes": 103060,
+   "sha256": "570e6c2db94c9b1e7b500db4164d2cbe05929f0039c57250131b19d0c3276f83"
+  },
+  {
+   "url": "https://ajazz.driveall.cn/assets/end-BPuYqI5s.js",
+   "file": "end-BPuYqI5s.js",
+   "bytes": 3518,
+   "sha256": "38b4543cd924557c9277a9ca3486bf1f50db77cdd5f93ff7b85de9ff62339eb0"
+  },
+  {
+   "url": "https://ajazz.driveall.cn/assets/es-CPflZGbv.js",
+   "file": "es-CPflZGbv.js",
+   "bytes": 113332,
+   "sha256": "33040204b3962ffa71be61a1dd9b6c36a40c8877a6e94ac230edba684cbbee15"
+  },
+  {
+   "url": "https://ajazz.driveall.cn/assets/fastTrigger-D6aTM4vr.js",
+   "file": "fastTrigger-D6aTM4vr.js",
+   "bytes": 6730,
+   "sha256": "4c2ce4c4fcb0f7470e2d444148aa566e174f10dcc59cbaaa4adee1a83aebf44f"
+  },
+  {
+   "url": "https://ajazz.driveall.cn/assets/feedback-mf_xMZCj.js",
+   "file": "feedback-mf_xMZCj.js",
+   "bytes": 10568,
+   "sha256": "d75dee004dd0a13646f27d61aa0778500804ae1e28a7ea9799b72748dd7955b1"
+  },
+  {
+   "url": "https://ajazz.driveall.cn/assets/fr-rCEZ43mB.js",
+   "file": "fr-rCEZ43mB.js",
+   "bytes": 115321,
+   "sha256": "b6e3f74acfc20e5e3ff0fcd2fbeb333592af3e0f18acfe8680d8a46724f482af"
+  },
+  {
+   "url": "https://ajazz.driveall.cn/assets/gamepad-DCpRw4LF.js",
+   "file": "gamepad-DCpRw4LF.js",
+   "bytes": 2224,
+   "sha256": "6fcd83c42edab3725ffe1bda1442612319d114e01759ed244e427e7648a8c891"
+  },
+  {
+   "url": "https://ajazz.driveall.cn/assets/gifLighting-DW10BaVH.js",
+   "file": "gifLighting-DW10BaVH.js",
+   "bytes": 7771,
+   "sha256": "2632fb3d727fc5b93cb2936669e4d73767e5945a5e2a6fbb5645a0167474c3f0"
+  },
+  {
+   "url": "https://ajazz.driveall.cn/assets/gifLightingEditor-DDAxQO84.js",
+   "file": "gifLightingEditor-DDAxQO84.js",
+   "bytes": 8756,
+   "sha256": "d11144cddc7bad453454b95a4671c4ecc565a0f2893c0770091137d728cec566"
+  },
+  {
+   "url": "https://ajazz.driveall.cn/assets/home-C0ahJar0.js",
+   "file": "home-C0ahJar0.js",
+   "bytes": 8584,
+   "sha256": "381c16898d44f3f92abc34dd582b7d9f36493b4047949b44953702beb733a838"
+  },
+  {
+   "url": "https://ajazz.driveall.cn/assets/hr-CiBAVrfO.js",
+   "file": "hr-CiBAVrfO.js",
+   "bytes": 108892,
+   "sha256": "df6df9a6249ccae8bc4dbe27791eff7263dbccc112efc7fd568b9ab66aa5ecc2"
+  },
+  {
+   "url": "https://ajazz.driveall.cn/assets/hu-CNB_cHf1.js",
+   "file": "hu-CNB_cHf1.js",
+   "bytes": 112932,
+   "sha256": "546ad27dea61f9bd3e7e3a94b890bae2d258cf48553fc873f0a2ff17336a4e2a"
+  },
+  {
+   "url": "https://ajazz.driveall.cn/assets/hub-vgiXAzO6.js",
+   "file": "hub-vgiXAzO6.js",
+   "bytes": 2257,
+   "sha256": "20a97c56cba8dc1d1c6c225000e1461e748bb8a720948915bc16424c0f13d8e5"
+  },
+  {
+   "url": "https://ajazz.driveall.cn/assets/id-D3MfVrxI.js",
+   "file": "id-D3MfVrxI.js",
+   "bytes": 106326,
+   "sha256": "161a295311c0d68d785bcff22b88296ce1fc372ae7db24161b82fd509961b459"
+  },
+  {
+   "url": "https://ajazz.driveall.cn/assets/it-CtYZOaQV.js",
+   "file": "it-CtYZOaQV.js",
+   "bytes": 113449,
+   "sha256": "268614e5db892c2a49f17dea3d234199853764631cf309541aa6b0d916c46ca3"
+  },
+  {
+   "url": "https://ajazz.driveall.cn/assets/ja-CN6l5H3r.js",
+   "file": "ja-CN6l5H3r.js",
+   "bytes": 118626,
+   "sha256": "3df1064092a27b70a60fac69ee6a2068a1bf3be09fd2c6b40e57a60238e8f21a"
+  },
+  {
+   "url": "https://ajazz.driveall.cn/assets/keyTest-W7t9gRRj.js",
+   "file": "keyTest-W7t9gRRj.js",
+   "bytes": 7964,
+   "sha256": "f639705d5d06a99ccafba082f6da60cf29a245116d2425eefd83e76eb7cc5061"
+  },
+  {
+   "url": "https://ajazz.driveall.cn/assets/keyboard-O_0pQw5H.js",
+   "file": "keyboard-O_0pQw5H.js",
+   "bytes": 5340,
+   "sha256": "cb4d23af39c39e4831d9da8a0fe586802266bf21d3edea261a6a3f290781bbf2"
+  },
+  {
+   "url": "https://ajazz.driveall.cn/assets/ko-Dlb2UYwh.js",
+   "file": "ko-Dlb2UYwh.js",
+   "bytes": 110746,
+   "sha256": "70445cce83fcde321cca53fec90df0d8459ba7d927db026526276df2760b854e"
+  },
+  {
+   "url": "https://ajazz.driveall.cn/assets/layout-classic-BmdWR_Ua.js",
+   "file": "layout-classic-BmdWR_Ua.js",
+   "bytes": 4040023,
+   "sha256": "b30a2995594f1a50f959cb9d4cc2d4d093992aef487be622aa15c08fc5bac5ed"
+  },
+  {
+   "url": "https://ajazz.driveall.cn/assets/led-UHyIY1gQ.js",
+   "file": "led-UHyIY1gQ.js",
+   "bytes": 3006,
+   "sha256": "bbfad7b3a13a9e2a1d698b78560736c04ee4f5c966222e8c37032c8ec65c0ede"
+  },
+  {
+   "url": "https://ajazz.driveall.cn/assets/ledAnimationEditor-x1hclSoP.js",
+   "file": "ledAnimationEditor-x1hclSoP.js",
+   "bytes": 9345,
+   "sha256": "de285030934df3db4ccd3201fa87f9a7af5a7079c682b4161cce8cde8b0048bc"
+  },
+  {
+   "url": "https://ajazz.driveall.cn/assets/ledCanvas-C64gvSrk.js",
+   "file": "ledCanvas-C64gvSrk.js",
+   "bytes": 571,
+   "sha256": "5d87fd19eeb38db264ab9f9533a15d856b7a1458bfa44103fb40b32446fe9f30"
+  },
+  {
+   "url": "https://ajazz.driveall.cn/assets/ledListItem-CybPxoZL.js",
+   "file": "ledListItem-CybPxoZL.js",
+   "bytes": 3515,
+   "sha256": "e1db2995180d0cfd88b88ba06534410de90a610012c6d6e6ade3a43440767df8"
+  },
+  {
+   "url": "https://ajazz.driveall.cn/assets/ledMatrix-CBebzyjo.js",
+   "file": "ledMatrix-CBebzyjo.js",
+   "bytes": 1056,
+   "sha256": "d95e529a92d21bee2a620c636e8c0a85f1558b345560a37c09f66d7278db7f45"
+  },
+  {
+   "url": "https://ajazz.driveall.cn/assets/lightBox-BOXxnnkD.js",
+   "file": "lightBox-BOXxnnkD.js",
+   "bytes": 4612,
+   "sha256": "823dfd8717ea5bb714ec6d1ea7c5edd2b7497a6a5dbe19207de46633bcd486b9"
+  },
+  {
+   "url": "https://ajazz.driveall.cn/assets/lighting-CWEbRaQ9.js",
+   "file": "lighting-CWEbRaQ9.js",
+   "bytes": 7704,
+   "sha256": "a51dc68cf8179ecbc09f84b0d93c583e01a251c1e67b967fef509b395dba8a78"
+  },
+  {
+   "url": "https://ajazz.driveall.cn/assets/lightingPane-DmqsJM3H.js",
+   "file": "lightingPane-DmqsJM3H.js",
+   "bytes": 8100,
+   "sha256": "6b2218dd0ad41fc42f0dbff39148764c7b902842d12cd065a6765b1b50b2c342"
+  },
+  {
+   "url": "https://ajazz.driveall.cn/assets/macro-THldpqTa.js",
+   "file": "macro-THldpqTa.js",
+   "bytes": 13507,
+   "sha256": "0f295fa7807694d545b8beee992dc7cbe2849b0898322c484e7b3ef7f8e08ce3"
+  },
+  {
+   "url": "https://ajazz.driveall.cn/assets/main-DEFu95DL.js",
+   "file": "main-DEFu95DL.js",
+   "bytes": 5266,
+   "sha256": "816aab1f8e1b52b37c1d267eb712d45139104d3e7b4fb774d32574b6c6c415ad"
+  },
+  {
+   "url": "https://ajazz.driveall.cn/assets/mk-D6xlIiy7.js",
+   "file": "mk-D6xlIiy7.js",
+   "bytes": 153832,
+   "sha256": "529bd515c4aab2de7cb9e14d46ca94b22e050b5d244b0cea722054cb6d98f6fc"
+  },
+  {
+   "url": "https://ajazz.driveall.cn/assets/mpt-Bc8OC1Yw.js",
+   "file": "mpt-Bc8OC1Yw.js",
+   "bytes": 5327,
+   "sha256": "239299df90e5128cfee40f5b4ace47f53c6b949d270676b6ab3556596d44107b"
+  },
+  {
+   "url": "https://ajazz.driveall.cn/assets/mt-odXg6DaY.js",
+   "file": "mt-odXg6DaY.js",
+   "bytes": 4120,
+   "sha256": "bd1561eb86edb4bdf74ca27d4ce7e18680382da4544685532b81afcee0b82d29"
+  },
+  {
+   "url": "https://ajazz.driveall.cn/assets/musicDiy-DnTtkX79.js",
+   "file": "musicDiy-DnTtkX79.js",
+   "bytes": 304,
+   "sha256": "93a83392930091dc13da3a775931faaad596c19381a9d5d34ad28b1264345ccc"
+  },
+  {
+   "url": "https://ajazz.driveall.cn/assets/musicV1-CkMhL04i.js",
+   "file": "musicV1-CkMhL04i.js",
+   "bytes": 3402,
+   "sha256": "f63b71d082d226ae72352047569e1a1778acff295a1ff8d187e1abc85dfef779"
+  },
+  {
+   "url": "https://ajazz.driveall.cn/assets/musicV2-B1su0sz0.js",
+   "file": "musicV2-B1su0sz0.js",
+   "bytes": 5177,
+   "sha256": "9794883133025979e025eab24e13cc541e8aaefeb1ad2a97d659b6bbd09a13f4"
+  },
+  {
+   "url": "https://ajazz.driveall.cn/assets/patternPane-DtHNXFNz.js",
+   "file": "patternPane-DtHNXFNz.js",
+   "bytes": 8777,
+   "sha256": "e89054a35a93f9ed3eeaf2b9c8521206f924039be4d6853b3b2ab048cf0621e0"
+  },
+  {
+   "url": "https://ajazz.driveall.cn/assets/performance-Dy2mBvEw.js",
+   "file": "performance-Dy2mBvEw.js",
+   "bytes": 12174,
+   "sha256": "0e395edb8a989c23a7e108bb4bd148a88651ad2329eee1051fa7023f2ca0ac23"
+  },
+  {
+   "url": "https://ajazz.driveall.cn/assets/pl-Bu5j8MNv.js",
+   "file": "pl-Bu5j8MNv.js",
+   "bytes": 113222,
+   "sha256": "857766590d6bb51f9b0c6257c8e616a5f9ea8e8e855f18d4400608690c444eba"
+  },
+  {
+   "url": "https://ajazz.driveall.cn/assets/profiles-DRelb13H.js",
+   "file": "profiles-DRelb13H.js",
+   "bytes": 7022,
+   "sha256": "e848faecdce0f988e7654d1f83c1dfb9ff51fbdbaede9308bbf6ef9b7eded386"
+  },
+  {
+   "url": "https://ajazz.driveall.cn/assets/pt-BR-Ct1L1Ax0.js",
+   "file": "pt-BR-Ct1L1Ax0.js",
+   "bytes": 111416,
+   "sha256": "4b0fa0f9778b12470dd9593e90c5e0740902429fca9cda0beb7c800b090fcf7a"
+  },
+  {
+   "url": "https://ajazz.driveall.cn/assets/pt-DvmAGH5t.js",
+   "file": "pt-DvmAGH5t.js",
+   "bytes": 111357,
+   "sha256": "79b03f45237db799a6ce6d7ec803d9ddff415df8ea9be4e46cce50ad635f5787"
+  },
+  {
+   "url": "https://ajazz.driveall.cn/assets/ro-BPKsKeYC.js",
+   "file": "ro-BPKsKeYC.js",
+   "bytes": 114058,
+   "sha256": "58e5c7ec266b49484f729811b8f0bd989c8b7d5a410ea3d656f8f50c428cf884"
+  },
+  {
+   "url": "https://ajazz.driveall.cn/assets/rolldown-runtime-Dd_uD5pT.js",
+   "file": "rolldown-runtime-Dd_uD5pT.js",
+   "bytes": 1106,
+   "sha256": "c5f0356f5d0918a3137e4e811fd18950efe8ac8f6bf84d1d4da7811c477a24d8"
+  },
+  {
+   "url": "https://ajazz.driveall.cn/assets/rs-B2XG_Api.js",
+   "file": "rs-B2XG_Api.js",
+   "bytes": 3785,
+   "sha256": "670be7f6c574991a5ae1ac4fcf8b8652ad3c5887f394fecb2ebe6e454c1cd43e"
+  },
+  {
+   "url": "https://ajazz.driveall.cn/assets/ru-CiaaLIcn.js",
+   "file": "ru-CiaaLIcn.js",
+   "bytes": 148817,
+   "sha256": "accf205ce83ad726506c04a2d426b42fbe1fedaa9be75b6b3f865489e8845b43"
+  },
+  {
+   "url": "https://ajazz.driveall.cn/assets/settings-DiwKEKkk.js",
+   "file": "settings-DiwKEKkk.js",
+   "bytes": 15255,
+   "sha256": "7dcdc2c3f73d3677ea454a5e48a8cb059cc557c52a74752c08c6d84370104d4b"
+  },
+  {
+   "url": "https://ajazz.driveall.cn/assets/sideLight-DRSsjfFz.js",
+   "file": "sideLight-DRSsjfFz.js",
+   "bytes": 4454,
+   "sha256": "85a501fb509c3fe2ac4b15d814faf6a4039551db1af2f2164fc75a7947f9732c"
+  },
+  {
+   "url": "https://ajazz.driveall.cn/assets/sl-CmZ_7EUd.js",
+   "file": "sl-CmZ_7EUd.js",
+   "bytes": 107253,
+   "sha256": "21bb9a1b9b9e8f6d65f02aa5e32a42c9a11426041791166f991c9c88cd821dcd"
+  },
+  {
+   "url": "https://ajazz.driveall.cn/assets/socd-xS-XQ2Gi.js",
+   "file": "socd-xS-XQ2Gi.js",
+   "bytes": 6116,
+   "sha256": "28891a359341baf8c42de423cb331f6edc23efd51469d81093325e51bbed6927"
+  },
+  {
+   "url": "https://ajazz.driveall.cn/assets/sq-DuVUN5c0.js",
+   "file": "sq-DuVUN5c0.js",
+   "bytes": 115585,
+   "sha256": "ec750b170c5c14ec2863f098f333d8f35a37b60383760ffb1a14829a86bbc5ae"
+  },
+  {
+   "url": "https://ajazz.driveall.cn/assets/sr-kp4mebER.js",
+   "file": "sr-kp4mebER.js",
+   "bytes": 144254,
+   "sha256": "942204973598d241546dd3b6620823ca44fbf04b8d7b7dfc9654d220ca385098"
+  },
+  {
+   "url": "https://ajazz.driveall.cn/assets/tech-mt5rXVIP.js",
+   "file": "tech-mt5rXVIP.js",
+   "bytes": 13824,
+   "sha256": "f42618f25496aa88f62f5d797ff49587d2d3be0f369ce98cad7e4eec1f2ff174"
+  },
+  {
+   "url": "https://ajazz.driveall.cn/assets/tft-vD6EquqD.js",
+   "file": "tft-vD6EquqD.js",
+   "bytes": 10253,
+   "sha256": "0f21686144c6281f63f5064b4f1d82f42958737ae041c7ad9de8afe4b0c83a61"
+  },
+  {
+   "url": "https://ajazz.driveall.cn/assets/tgl-AT533LCY.js",
+   "file": "tgl-AT533LCY.js",
+   "bytes": 3192,
+   "sha256": "8d926438d47e9f28dfa3367aacf9b689e320e5e2b02b9ecab6d475c68aa5d9c4"
+  },
+  {
+   "url": "https://ajazz.driveall.cn/assets/th-60LilLmx.js",
+   "file": "th-60LilLmx.js",
+   "bytes": 165081,
+   "sha256": "c73b5d2f721feff84b49cfeeab62f0b7529a3f66d5f66e209526f57c1e4f3548"
+  },
+  {
+   "url": "https://ajazz.driveall.cn/assets/tr-N19Uk8H5.js",
+   "file": "tr-N19Uk8H5.js",
+   "bytes": 110099,
+   "sha256": "dd2fbbdd879da7da69f27a0b2ddcd4449cdfb040be93a94bc80539f0f29e3d26"
+  },
+  {
+   "url": "https://ajazz.driveall.cn/assets/trigger-CGAPZZu5.js",
+   "file": "trigger-CGAPZZu5.js",
+   "bytes": 5048,
+   "sha256": "42f1202e84d76fa6ad6a680ec4b72f2f9baa815990871b845a3504ec63d3515f"
+  },
+  {
+   "url": "https://ajazz.driveall.cn/assets/triggerTrip-CH2_EwsV.js",
+   "file": "triggerTrip-CH2_EwsV.js",
+   "bytes": 2555,
+   "sha256": "ffca4316ea2a84cbfa15d1b793f9cf5f381fe8f78079c06aa6db1cf10819a51e"
+  },
+  {
+   "url": "https://ajazz.driveall.cn/assets/uk-BOMvbQtD.js",
+   "file": "uk-BOMvbQtD.js",
+   "bytes": 134172,
+   "sha256": "75e7fa2f633ad9a208e9a76ec3099bffb7f39b9b41cfc097b26114b9379ad82c"
+  },
+  {
+   "url": "https://ajazz.driveall.cn/assets/useKeyboardZoom-WjiMmvFb.js",
+   "file": "useKeyboardZoom-WjiMmvFb.js",
+   "bytes": 1316,
+   "sha256": "c313453357f5ae30dd56def92406c5f4e150908cad0a80f3445555b58d7967a4"
+  },
+  {
+   "url": "https://ajazz.driveall.cn/assets/useProfiles-DintkjBd.js",
+   "file": "useProfiles-DintkjBd.js",
+   "bytes": 4177,
+   "sha256": "c716cd235a7ddb747c8b656908b0116f280150ab619d329c4bcfd88e62bab2d7"
+  },
+  {
+   "url": "https://ajazz.driveall.cn/assets/userInfo-Dsql0pgF.js",
+   "file": "userInfo-Dsql0pgF.js",
+   "bytes": 3460,
+   "sha256": "f820fbe59f437eba9f925923b85111a0b6df28b77d28cd610aadce447bf4fb58"
+  },
+  {
+   "url": "https://ajazz.driveall.cn/assets/vendor-Bjtm7CGM.js",
+   "file": "vendor-Bjtm7CGM.js",
+   "bytes": 297936,
+   "sha256": "18553cbfec957c3506607f4f47dec321dda61114e147eb9cf0b107f4fe24595d"
+  },
+  {
+   "url": "https://ajazz.driveall.cn/assets/vi-B1i-Yjf9.js",
+   "file": "vi-B1i-Yjf9.js",
+   "bytes": 119492,
+   "sha256": "ce8bb5e2eff181d0c61407d9a2260cbbfb7f906a19bc2738c1c74d874b3b6962"
+  },
+  {
+   "url": "https://ajazz.driveall.cn/assets/wheelKey-CJabX0YE.js",
+   "file": "wheelKey-CJabX0YE.js",
+   "bytes": 2227,
+   "sha256": "f2aa46c97b697e6d695c56dd73c715a4cdd8bf703403887da2aea83a2ef6327d"
+  },
+  {
+   "url": "https://ajazz.driveall.cn/assets/worker-A4ZT02e5.js",
+   "file": "worker-A4ZT02e5.js",
+   "bytes": 2526,
+   "sha256": "25641a3b7197cb1bd48e7a4f82499171e906845c5e447bde4f12e568b8c64472"
+  },
+  {
+   "url": "https://ajazz.driveall.cn/assets/zh-CeR1Cc-N.js",
+   "file": "zh-CeR1Cc-N.js",
+   "bytes": 94365,
+   "sha256": "ae9d41a89062748d7f8f8cc77aa4f4125102b44e37357b42bf45ddcf1337acc2"
+  },
+  {
+   "url": "https://ajazz.driveall.cn/assets/zh-TW-BXAvPwJB.js",
+   "file": "zh-TW-BXAvPwJB.js",
+   "bytes": 94430,
+   "sha256": "472cf2f7faf680ac755d1cce2b283425400684f9ad17c47ed265d984b2fc5fd2"
+  }
+ ],
+ "failed": {
+  "https://ajazz.driveall.cn/assets/rainbow-fireworks.js": "HTTP Error 404: Not Found",
+  "https://ajazz.driveall.cn/assets/rainbow-gradient-ambient.js": "HTTP Error 404: Not Found",
+  "https://ajazz.driveall.cn/assets/wave-center-heart-pulse.js": "HTTP Error 404: Not Found",
+  "https://ajazz.driveall.cn/assets/index.js": "HTTP Error 404: Not Found"
+ }
+}

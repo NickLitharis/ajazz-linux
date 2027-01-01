@@ -1,0 +1,1202 @@
+{
+  "source_zip": "/home/user/ajazz-ak820pro/download/AJAZZ_AK820_Pro_V1.0.0.5.zip",
+  "zip_sha256": "98da8b9c801d413c1e84c4e08a2186922c1c297b9a173148123903b3867b8cf5",
+  "installer_name": "AJAZZ_AK820 Pro_三模_0.85英寸彩屏_RGB_V1.0.0.5.exe",
+  "installer_sha256": "98439ddb0b38fc1b4ee63553618ce5f2df2614be36146a7f3d8735df63753b08",
+  "installer_metadata": {
+    "setup_name": "AJAZZ AK820Pro",
+    "setup_data_version": "6.1.0 unicode",
+    "languages": ["english", "chinesesimplified", "chinesetraditional", "ukrainian"],
+    "passworded": false,
+    "extractor_advertised_supported_versions": "1.2.10 to 6.0.5",
+    "checksum_test": "innoextract --test completed successfully",
+    "duplicate_path": "app/DeviceDriver.exe",
+    "duplicate_entry_reported_sha1": "0b052a80deef5167f06d027eb6dd5f012931f44f",
+    "duplicate_note": "Both installer entries report the same SHA-1; the first is overwritten by default extraction. This does not independently establish byte equality of the duplicate entries."
+  },
+  "config_declared_usb_vid_pid": ["0C45:8009", "0C45:800A"],
+  "config_declared_receiver_vid_pid": ["0C45:FDFD"],
+  "rea_evidence_bundle": "phase1-installer-rea-20270101.json",
+  "rea_zip_inventory_evidence": "ev_21058f906f6a442d85a835d8656360f25aeed68011c93710e583135d8b6d675e",
+  "rea_zip_extraction_evidence": "ev_d26e186da7bdb36f2cd47cddbeba400c6b8424299a6d7904f021555a3726eaab",
+  "rea_installer_inventory_evidence": "ev_96428c9d017583bf98d71043f9890b0b471fe0ab69fae89b4411306d5a85bfc2",
+  "rea_installer_certificate_evidence": "ev_bb116682fa81fc53552e679cb0f83c201090c8bba5efbceb13134c4da1783007",
+  "installer_app_root": "/mnt/Storage/rea/phase1-installer-inno-20270101/app",
+  "existing_app_root": "/home/user/ajazz-ak820pro/unpacked/app/app",
+  "matching_rules": "Exact case-sensitive relative POSIX paths and SHA-256 plus byte size for all regular files; do not follow symlinks; directories and metadata excluded. Extractor default duplicate collision behavior applies.",
+  "extractor": {
+    "path": "/home/user/ajazz-ak820pro/tools/root/usr/bin/innoextract",
+    "version": "1.9",
+    "sha256": "03516c95e430069ea619d093478b5d9f5492e0781a54b8dd046a395636bc272c",
+    "library_sha256": "354c882597083950d0df032f1c0e14e56b827565860185f3440cf5b23ae1ce41",
+    "arguments": [
+      "--extract",
+      "--output-dir",
+      "/mnt/Storage/rea/phase1-installer-inno-20270101",
+      "--color=0",
+      "--progress=0"
+    ]
+  },
+  "counts": {
+    "installer_regular_files": 143,
+    "existing_regular_files": 143,
+    "common_paths": 143,
+    "matching_files": 143,
+    "mismatching_files": 0,
+    "installer_only": 0,
+    "existing_only": 0
+  },
+  "installer_only": [],
+  "existing_only": [],
+  "mismatches": [],
+  "installer_nonregular_nondirectories": [],
+  "existing_nonregular_nondirectories": [],
+  "installer_files": {
+    "vcruntime140.dll": {
+      "sha256": "a33d145b8f2a8c72c34e9914bb734372838fdd0eff36f327ac475cdb222536f4",
+      "bytes": 79672
+    },
+    "DeviceDriver.exe": {
+      "sha256": "14b6919b59b86f6bd1465e544032b41ca4f12ca35e36bd81d3ab33aca14a605a",
+      "bytes": 1802752
+    },
+    "msvcp140.dll": {
+      "sha256": "a26e91d25f8dd72271d2cfc4c045fc5e9cc2ecb23e1195674e54e4ca92d780da",
+      "bytes": 440120
+    },
+    "mfc140u.dll": {
+      "sha256": "b46304b5035e099947f3fda35e637d34f9e8dd194021b583efff74d547048340",
+      "bytes": 4862264
+    },
+    "config.xml": {
+      "sha256": "025e16c70edfb1eed0c5401a464ea711273586a1b9a909d68764a512f1a88e9c",
+      "bytes": 990
+    },
+    "mui.dll": {
+      "sha256": "c82143d0e3ba1c782284579e134f95fe3bd310868038f32580799ca73c27c4f1",
+      "bytes": 1193472
+    },
+    "font/OpenSans-Regular.ttf": {
+      "sha256": "e64e508b2aa2880f907e470c4550980ec4c0694d103a43f36150ac3f93189bee",
+      "bytes": 217360
+    },
+    "font/OpenSans-Semibold.ttf": {
+      "sha256": "aa3b0ef53db12e3d45094030cac0e69d384e44cc5978643dd4390041cad546e2",
+      "bytes": 221328
+    },
+    "font/OpenSans-Light.ttf": {
+      "sha256": "cf5f5184c1441a1660aa52526328e9d5c2793e77b6d8d3a3ad654bdb07ab8424",
+      "bytes": 222412
+    },
+    "font/OpenSans-ExtraBold.ttf": {
+      "sha256": "0fcbdb5cbeea00ae532352c7c94a7d288ebc911ba85f4d595012032dcab64ba8",
+      "bytes": 222584
+    },
+    "layouts/rgb-keyboard.xml": {
+      "sha256": "55bb5e48628a7434b7b0b9529d650a0553def3bf54cb419c9d83aab6effd6752",
+      "bytes": 15588
+    },
+    "language/1033.lan": {
+      "sha256": "e4b117ddae7e346347df6e4ff01d1705a22bc24602c17887b962975cadc0153d",
+      "bytes": 19678
+    },
+    "language/2052.lan": {
+      "sha256": "62130763095d95f34b9b6a078a7a153fd03a54cfd5b599d2e0ae1291528caecf",
+      "bytes": 8812
+    },
+    "language/1058.lan": {
+      "sha256": "589ac0c7c705f73ae143761c3a99ede447357563dddcc6769749b78c6a76d73b",
+      "bytes": 24032
+    },
+    "language/1028.lan": {
+      "sha256": "0cdb48d3fb05e5a17b6c191570999de12aa9df9468fb8e8749a670fd77649a9d",
+      "bytes": 8850
+    },
+    "skins/theme1/img_combobox.png": {
+      "sha256": "d7674f6a7805c4ceb5a373eb4b06576284601592cedd2869be57b5d1df260bc8",
+      "bytes": 1662
+    },
+    "skins/theme1/btn_radiobox.png": {
+      "sha256": "7ca397dcfd58f105f2a07eb624044160fd444a98a615301574922d20502c875b",
+      "bytes": 5594
+    },
+    "skins/theme1/img_tip_bk.png": {
+      "sha256": "ac9d4eb64e452c695771a68ead8f2f0f88e277fd73fc841af76da74b86b1a3bf",
+      "bytes": 374
+    },
+    "skins/theme1/img_edit2.png": {
+      "sha256": "e35034fe83cd72d7c88367a3b5e836006d94acf5e188ad7916c50ee30bb2c9b5",
+      "bytes": 541
+    },
+    "skins/theme1/img_direction_left.png": {
+      "sha256": "8cead6afb3a0605c54d9fec940cf2a28f0a12a75bf4ab2f37cf5d00fde8bba81",
+      "bytes": 774
+    },
+    "skins/theme1/sysbtn_min.png": {
+      "sha256": "46c45a9301cd34ca82ed5390d3a9839294878d99b32621898f8c15d6b4bad3fe",
+      "bytes": 1202
+    },
+    "skins/theme1/btn_record_down.png": {
+      "sha256": "600645896133b83658a4697cba15ff6f93a8c828e15844100edae138f9eecd62",
+      "bytes": 1124
+    },
+    "skins/theme1/img_slider_back.png": {
+      "sha256": "c4e589e380549a6c417b0bfd392c27e60891f081dc5bfa80065557f87394e0f2",
+      "bytes": 364
+    },
+    "skins/theme1/img_key_edit.png": {
+      "sha256": "579c63b722a80dd35d855310fc748a948c73d71143b82d4f5eb19de4f227dcc6",
+      "bytes": 341
+    },
+    "skins/theme1/btn_apply.png": {
+      "sha256": "accbd9900605a9ac96b54983f1d002ff579f4a0e75b3e84c24c1d52d79f6990e",
+      "bytes": 2340
+    },
+    "skins/theme1/imgbtn_import.png": {
+      "sha256": "f26f23c018b5c30fe90eb0058b480d2e52ed9349db3539c51be46d01c8133991",
+      "bytes": 1534
+    },
+    "skins/theme1/DeviceDriver.ico": {
+      "sha256": "f99415ae61baeb00e3882af844d27cfeb3c506b25ddf2a05da4c59c912e6a21d",
+      "bytes": 67646
+    },
+    "skins/theme1/main_sysbtn_close.png": {
+      "sha256": "e77bb51541821d275de493998e8aa4d847b484d2e291d5c42672d49415f129c7",
+      "bytes": 1324
+    },
+    "skins/theme1/img_help.png": {
+      "sha256": "952aa5c1714ed61113a2ad51c9322e84880af4d1fc56743d499f99f9d75973dd",
+      "bytes": 388
+    },
+    "skins/theme1/imgbtn_del.png": {
+      "sha256": "176427d3e59c9b510be86b79e1126d04723ad488d81f187a8e5faa24c6d137fe",
+      "bytes": 1045
+    },
+    "skins/theme1/img_btn_layer_n.png": {
+      "sha256": "accbd9900605a9ac96b54983f1d002ff579f4a0e75b3e84c24c1d52d79f6990e",
+      "bytes": 2340
+    },
+    "skins/theme1/btn_checkbox.png": {
+      "sha256": "52ff9ef23fb525a8f8b247e0a0f5a8f90fa0d8dd69699a111da58690bc80afa4",
+      "bytes": 3516
+    },
+    "skins/theme1/imageview_item_normal.png": {
+      "sha256": "4ebf4649c8871c3beabfc1fd95bafee1f615b644f52892a19762095de3c41098",
+      "bytes": 478
+    },
+    "skins/theme1/img_menubkg.png": {
+      "sha256": "917a556b03c93b605fbe2333d966c3f18b4453c8f05cba489d1c52a43ec84199",
+      "bytes": 3139
+    },
+    "skins/theme1/img_scroll_v.png": {
+      "sha256": "122dbb67d6bb316fd8b5d3ec77bda1f86deddf4435f70d73b86d2a25b94e8433",
+      "bytes": 524
+    },
+    "skins/theme1/imgbtn_lcd_edit.png": {
+      "sha256": "3a35d02c1c88043b8f5cdd04866cabf42d6c3f53c0af1a248074355f8b33e114",
+      "bytes": 671
+    },
+    "skins/theme1/sysbtn_close.png": {
+      "sha256": "7861e25a1da88a5e36665fb23c6077abfa532b582325ca7010c0c5e7340c531a",
+      "bytes": 1025
+    },
+    "skins/theme1/img_edit.png": {
+      "sha256": "01552ac415a12aca5959c02b96eb1883935addb500c44914358e98b85b144656",
+      "bytes": 772
+    },
+    "skins/theme1/img_direction_top.png": {
+      "sha256": "61918821be83132b8718aa31eb033629a264d31efc7d0501c0eb35a5eba0ed3e",
+      "bytes": 648
+    },
+    "skins/theme1/btn_record_del.png": {
+      "sha256": "89de525bfcbf225a17f99cd1569e05bed3ed586677c80ba86942da9dfb5ca2ee",
+      "bytes": 1949
+    },
+    "skins/theme1/main_bkg.gif": {
+      "sha256": "a8c97bf1e49c41b84e65da6ce025b8150ff0033be0f6a6522b72c7900fcbb5de",
+      "bytes": 22558548
+    },
+    "skins/theme1/imgbtn_add.png": {
+      "sha256": "afc9f6de81f836caa433d92f9762afb8542047b808dcf0ecf94f06d59ffadcc9",
+      "bytes": 441
+    },
+    "skins/theme1/lcdlist_item_normal.png": {
+      "sha256": "1305f9d1b6b8bfeb0cdd4c8c4ec37e7a5458e94eacd99c9a1c1bf5fdf93773e0",
+      "bytes": 762
+    },
+    "skins/theme1/btn_cancel.png": {
+      "sha256": "accbd9900605a9ac96b54983f1d002ff579f4a0e75b3e84c24c1d52d79f6990e",
+      "bytes": 2340
+    },
+    "skins/theme1/home_bkg.png": {
+      "sha256": "57df279dc0f559b9d94dfd9a12e1906c3280b58eeb88e870c9cc86317051720a",
+      "bytes": 1090712
+    },
+    "skins/theme1/loading.gif": {
+      "sha256": "a7fb5f23f22ef424499b397af09f25d61bc5787afaf7df89e0b671a24156d71e",
+      "bytes": 8676
+    },
+    "skins/theme1/main_bkg.png": {
+      "sha256": "dfeaa3a8e2471279ac49e6c2b1594664b8170e01e8344c2d4ae5b4dcf6897473",
+      "bytes": 3800
+    },
+    "skins/theme1/main_sysbtn_website.png": {
+      "sha256": "95398a51f7692c52b00c6e1fb95724665c7e8b2755f2294c8f32e0bd02746a80",
+      "bytes": 3250
+    },
+    "skins/theme1/imageview_item_hover.png": {
+      "sha256": "672d974ff76361d0cff6bd922d088e422ecda4188fb76816049a1cde3b84b5f2",
+      "bytes": 669
+    },
+    "skins/theme1/imgbtn_lcd_revoke.png": {
+      "sha256": "429ec71e8cfbdfd449dc7142e477c237108fb68d550e831735983e6387318b6a",
+      "bytes": 807
+    },
+    "skins/theme1/imgbtn_lcd_addtext.png": {
+      "sha256": "0141dc9ef375014823b5cc87689eb15c9e820def42621a019cf76774b80308be",
+      "bytes": 613
+    },
+    "skins/theme1/imgbtn_edit.png": {
+      "sha256": "fa9b9dac20ec61da91f873b8752d77b10228172f07b744024d472ae3c161e9d9",
+      "bytes": 1621
+    },
+    "skins/theme1/img_direction_bottom.png": {
+      "sha256": "775bd272fb8310aeb00576a2cf77d2d521aa5f2dcaf0a8fe6c562325c72f4546",
+      "bytes": 696
+    },
+    "skins/theme1/img_direction_right.png": {
+      "sha256": "a04fa6a2e810765110ce39eebf5e0a24df81a6045e31c1e4da910a670b3aa5fa",
+      "bytes": 782
+    },
+    "skins/theme1/imgbtn_lcd_erase.png": {
+      "sha256": "0eff54221fe34bd7addffeb99fb03742816e6b962a0c1660d801d02d2144492e",
+      "bytes": 976
+    },
+    "skins/theme1/img_key_edit_check.png": {
+      "sha256": "aa0f5a6925b55faf3d6a8dc9c5f4d01d65d225a1fc5a272b3ede11d7e855871a",
+      "bytes": 355
+    },
+    "skins/theme1/updatetips_bkg.png": {
+      "sha256": "e6047038294170d502905cbc50aef9c88c5cd0a7837c755cb4aa82f06e0885cf",
+      "bytes": 4196
+    },
+    "skins/theme1/main_sysbtn_min.png": {
+      "sha256": "c7868453188eade03ffe2d38a7cacfc86a13ed73c30101824e9d3e004d20a07e",
+      "bytes": 521
+    },
+    "skins/theme1/btn_record_time.png": {
+      "sha256": "31cf05bda0caea1cbae0346ff8ef33c73b87fadc40a1a1a589b8182b6d753403",
+      "bytes": 1737
+    },
+    "skins/theme1/imgbtn_export.png": {
+      "sha256": "960afb751236aefec0356c5dea770fe1d716b861203086e657198e17647ccaaa",
+      "bytes": 1640
+    },
+    "skins/theme1/lcdlist_item_hover.png": {
+      "sha256": "aa4c97cf5733ed060c8acc91777a8c1e99b37437a0e35a7273c573ce388f5b6d",
+      "bytes": 989
+    },
+    "skins/theme1/btn_openfile.png": {
+      "sha256": "be859a7217d931cb82885ab318c49c94b7682fc7cdcd062253676ddfb6874c6f",
+      "bytes": 1360
+    },
+    "skins/theme1/img_loading_bkg.png": {
+      "sha256": "f3e25fc78798a44011a269b7d559a61051fcef4fd7a0b74f8d62c04c2830ef28",
+      "bytes": 699
+    },
+    "skins/theme1/btn_record_up.png": {
+      "sha256": "79f6baab5768ae7787a7b21a6fcc1947ceafe63ece6541a11dc61ff9d59adfe5",
+      "bytes": 1146
+    },
+    "skins/theme1/imgbtn_lcd_add.png": {
+      "sha256": "7a970e5d82631ab65d22790117924ed50038dfa271c16e39bdf7e26903c71c03",
+      "bytes": 142
+    },
+    "skins/theme1/main_sysbtn_store.png": {
+      "sha256": "e381638753b1d74a17529bc58c2e79cbdaea926a441c63afaa91770ce147e7b5",
+      "bytes": 2178
+    },
+    "skins/theme1/imgbtn_more.png": {
+      "sha256": "b628c42d507eee72d7ca61038fb520b3daafd50062c3bc25d6a6041101d9f230",
+      "bytes": 1927
+    },
+    "skins/theme1/img_circlepalette.png": {
+      "sha256": "a78e78d68dce4ce6d1ba1c9c269c764a3082afad4cf2d7f31ac0918b9b9cd874",
+      "bytes": 17138
+    },
+    "skins/theme1/imgbtn_lcd_del.png": {
+      "sha256": "d2bf8f078b4ec63654cfdcabec8b2eb11442e2a74c4465f60dfb08e638889ab0",
+      "bytes": 999
+    },
+    "skins/theme1/img_lcdedit_bkg.png": {
+      "sha256": "3971a6b5e4a66a667149d5f53ba0cea6e3a493a9726fe81af7b3d2da0f03665d",
+      "bytes": 264
+    },
+    "skins/theme1/imgbtn_lcd_copy.png": {
+      "sha256": "d432ceacad398a973430fbc787c1a384aaa7a18d76eb745a83ef05db8cf47ba9",
+      "bytes": 977
+    },
+    "skins/theme1/img_btn_layer_p.png": {
+      "sha256": "7cf76727d32077cc61cf779feae865e77e749895866960219de0a3b9704c0e06",
+      "bytes": 2331
+    },
+    "skins/theme1/img_thumb.png": {
+      "sha256": "4434815d2868981432354b46474707c097d68d06976e91c98d1d98b7ff946358",
+      "bytes": 1598
+    },
+    "skins/theme1/keyboard/img_keyboard_layout.png": {
+      "sha256": "87303223f4187adb71425ae3478ee44f1f62368fcaea6bffe12d195fabf8b1a9",
+      "bytes": 198851
+    },
+    "skins/theme1/icon/icon_playpause.png": {
+      "sha256": "659984961f3b0d07db3a6723a83a58df059f4b61162ed694aacff838dbbeb940",
+      "bytes": 1058
+    },
+    "skins/theme1/icon/bt_mode.png": {
+      "sha256": "92caee5845e977cf9d4fb9a54e46e8b1ce9e3b855c9bcd83e3f700ffff40f7fb",
+      "bytes": 803
+    },
+    "skins/theme1/icon/tab_sidelight.png": {
+      "sha256": "a297c42405e3d9440ae4059766ce16345097ee846db5c788c3422bdad97362e2",
+      "bytes": 3886
+    },
+    "skins/theme1/icon/tab_macro.png": {
+      "sha256": "05caba543ccebbc7b4da905c8d418645b9c6cfdcadd46f1be133fae892719cfb",
+      "bytes": 3140
+    },
+    "skins/theme1/icon/icon_web_stop.png": {
+      "sha256": "cfc0d9680c0cc3e8bceeb7be9cc2bab022673313062aac99f63e02ea17373a1e",
+      "bytes": 1242
+    },
+    "skins/theme1/icon/icon_input_up.png": {
+      "sha256": "58896bc3a4536f9cdcb8982be97e17b4d8cb5fc0b76672a14a58096710fc692e",
+      "bytes": 336
+    },
+    "skins/theme1/icon/usb_mode.png": {
+      "sha256": "e3ec140f288ebbb12580f6ec1f14e18481acccb316026424f8e9f4780844c690",
+      "bytes": 635
+    },
+    "skins/theme1/icon/24g_mode.png": {
+      "sha256": "e066ab570ad53aa91a6934aefaaae16e6cbdebcbca66569fc604a53f3fd589b8",
+      "bytes": 387
+    },
+    "skins/theme1/icon/icon_file.png": {
+      "sha256": "54504c198616b3fe65d5381e687b1c55163968830dced373545328374fd81368",
+      "bytes": 633
+    },
+    "skins/theme1/icon/icon_key_right.png": {
+      "sha256": "0d6ac104c6ce82a5c0d2d9080e13bb0a89c74252cbaacad149ccfe1dd746603c",
+      "bytes": 291
+    },
+    "skins/theme1/icon/icon_key_top.png": {
+      "sha256": "c3fe04d0c260f9341d5bef5d74718e3efe49c37feb6b4e12fd8fb3c85acdfc2b",
+      "bytes": 318
+    },
+    "skins/theme1/icon/icon_charge.png": {
+      "sha256": "150795f5a123a3b3f5c1ee7fd36e4d0e441a75640afd4c39e510287ffbcbf601",
+      "bytes": 471
+    },
+    "skins/theme1/icon/icon_key_command.png": {
+      "sha256": "ec445f08925efa5401261b7cfab178910a60b3e72741410e7620d12550982635",
+      "bytes": 379
+    },
+    "skins/theme1/icon/icon_vol_down.png": {
+      "sha256": "baac94fe1808285d1ea29e28f5aba31c86c23a302678620e956e8c6773f8f364",
+      "bytes": 1157
+    },
+    "skins/theme1/icon/icon_colors.png": {
+      "sha256": "bee6b8b2aa39572310f661b8aeeb810f873ea1884ff681cff3db5338735bcc28",
+      "bytes": 1213
+    },
+    "skins/theme1/icon/tab_customkey.png": {
+      "sha256": "e3a5c384cb93f2e78c469913a7722e6a11e832c2927df8fa3f630e6f5e41f349",
+      "bytes": 2391
+    },
+    "skins/theme1/icon/icon_brightness_down.png": {
+      "sha256": "046ff6c9f581db19f07887781d77638791fc134233874ebdcaf2ab05ac0de68a",
+      "bytes": 415
+    },
+    "skins/theme1/icon/tab_tft.png": {
+      "sha256": "b0b8c772531e5cede563ad6500ac8ee2db1b256f457b41a6ed4540936546e221",
+      "bytes": 1531
+    },
+    "skins/theme1/icon/icon_circle.png": {
+      "sha256": "e0e357bea9b3609d546813f979a79579f0761d00caccc301ee9546658b632497",
+      "bytes": 1308
+    },
+    "skins/theme1/icon/icon_batteryvalue.png": {
+      "sha256": "9c2c850a96f6d1fb8f215a3a437d64c8e64d3857ca04d14dbff2bdf6678a5ffd",
+      "bytes": 353
+    },
+    "skins/theme1/icon/icon_favorites.png": {
+      "sha256": "02c795e894e5a0c4149e84ebc361ebe3beff31d99b5f48bd10e4e3fc8b64b266",
+      "bytes": 1113
+    },
+    "skins/theme1/icon/icon_web_search.png": {
+      "sha256": "8601af83038bf51e43b92769f87eec2f740c7d11e31ee36a876a411df54d4111",
+      "bytes": 1276
+    },
+    "skins/theme1/icon/icon_macro.png": {
+      "sha256": "dbee6c5fa999b188c4094d2b250f691e5c7ab609a2a78bd692b39e3832dbe676",
+      "bytes": 1172
+    },
+    "skins/theme1/icon/icon_customlayout.png": {
+      "sha256": "c383311cab81745b08fb1ec9465ca848e9b4eb0497f820c36e7d82439c7edd94",
+      "bytes": 756
+    },
+    "skins/theme1/icon/icon_pre.png": {
+      "sha256": "7e0e1702366afb7d2ae0a28d1144b2ed97d91ac9d35e555a364369272bde96e2",
+      "bytes": 1114
+    },
+    "skins/theme1/icon/icon_light_swicth.png": {
+      "sha256": "a2f9535f4b986cd56c094ec357029775ff00e5c3e1deb2413ed1b862767949a2",
+      "bytes": 598
+    },
+    "skins/theme1/icon/icon_vol_up.png": {
+      "sha256": "2b359269459c139d01415dfd7f1a8c3571506d27334ebd2fd46e0cfae6f91a2d",
+      "bytes": 1209
+    },
+    "skins/theme1/icon/icon_key_left.png": {
+      "sha256": "1b50c92f4c0c0883ec82094b00d07c18f6590e8b1e25e9a9ee9bb20c5f90bef5",
+      "bytes": 287
+    },
+    "skins/theme1/icon/icon_win.png": {
+      "sha256": "63d72814f16d139ba2c2f672e784df42cdf7eaeadb1ea5f7b215386b8198e2d7",
+      "bytes": 222
+    },
+    "skins/theme1/icon/icon_cal.png": {
+      "sha256": "6ab0b265b0a90cdb1a2ed0ff9b67b09364d3ab132c0e237eaa25b334b4060b67",
+      "bytes": 1187
+    },
+    "skins/theme1/icon/icon_email.png": {
+      "sha256": "e2c92dd1d4c79809b32c819aeba9c3847e0cf1caf638185854ca540d1073cc58",
+      "bytes": 1128
+    },
+    "skins/theme1/icon/icon_web_backward.png": {
+      "sha256": "9f7825cf71d6eb51b1e09af94ae420c7e216b6e726b7828a00a453496def1c6d",
+      "bytes": 990
+    },
+    "skins/theme1/icon/icon_vol_mute.png": {
+      "sha256": "bc41f3abd3fb49102b0d016d635d236d705dba9a97477b5c50cb1f8b441e28ef",
+      "bytes": 1114
+    },
+    "skins/theme1/icon/icon_home.png": {
+      "sha256": "251f6fd5a88d49f078fb0545051615db02a39763ee9b2778b9569ac4694caa53",
+      "bytes": 1188
+    },
+    "skins/theme1/icon/tab_home.png": {
+      "sha256": "8e5db80c10b1150ea6bcafbb989149b701878d57354a269bdc2ae4c03145264c",
+      "bytes": 4265
+    },
+    "skins/theme1/icon/tab_config.png": {
+      "sha256": "ad0577541b09ff04b30feb2bdd283dbb500ab99273be0021223add8a4eb8522d",
+      "bytes": 5400
+    },
+    "skins/theme1/icon/icon_key_light.png": {
+      "sha256": "70507172c2a907851baca229c2052ebb8b1ee4df4b0e2975f4a9e61eab1ad240",
+      "bytes": 499
+    },
+    "skins/theme1/icon/icon_lcd_add.png": {
+      "sha256": "ef3c3db4ad58d76f47ead885457541636f38c5163f9446992dce6e46bf617419",
+      "bytes": 433
+    },
+    "skins/theme1/icon/icon_key_enter.png": {
+      "sha256": "ddee5ba29e24f273b199c335e9a2a24eb6b9184a86e905869f31d8110fab2df5",
+      "bytes": 306
+    },
+    "skins/theme1/icon/icon_next.png": {
+      "sha256": "37a006389ebd6833c86d17ccab8fc0df98cca5c0d3cd62cbd6688a6b344b2293",
+      "bytes": 1097
+    },
+    "skins/theme1/icon/icon_web_refresh.png": {
+      "sha256": "c74736d8a6532bc325f801d7a167b6bded137e8007bb0a04a4f9a8ffce9461f8",
+      "bytes": 1206
+    },
+    "skins/theme1/icon/icon_input_down.png": {
+      "sha256": "22edbe93cf1ebfd36985131450e99cb449176201d29350fa36cf770bfc51aea3",
+      "bytes": 338
+    },
+    "skins/theme1/icon/icon_palette_bar1.png": {
+      "sha256": "042ed1ebf1e5c134dfa4cfcc8d9c43ccd2475e457b946765bcfa56a5ef45fcc0",
+      "bytes": 133
+    },
+    "skins/theme1/icon/icon_input_delay.png": {
+      "sha256": "253b132b2760562b79ff71dcd70648036e928dcbc0a911a9f445518a76fc8a41",
+      "bytes": 507
+    },
+    "skins/theme1/icon/icon_key_bottom.png": {
+      "sha256": "d2aa116a0d0e1b1388a23973952c9a0ea20bcda992c1764340e68ffa85fe38be",
+      "bytes": 307
+    },
+    "skins/theme1/icon/icon_pc.png": {
+      "sha256": "2f04bd4f0ced7d94d65dc0766ea29c4c3d99f834c05a51d4a2e089a70140d7e9",
+      "bytes": 1214
+    },
+    "skins/theme1/icon/icon_keyboard.png": {
+      "sha256": "77cece23b3c20561b6b9315d1a1914ffeec68fb73da636b0fd0510aeaba7de5c",
+      "bytes": 866
+    },
+    "skins/theme1/icon/tab_userlight.png": {
+      "sha256": "1734b78677b21431b32da9998c58945c65a6d461d9690f7a3650fa43b711a83a",
+      "bytes": 3957
+    },
+    "skins/theme1/icon/icon_config.png": {
+      "sha256": "d0245d634d92074b8d2cc7bf477a666ea989c8d46e9ceb2c4ccf6e6467e09048",
+      "bytes": 1959
+    },
+    "skins/theme1/icon/icon_bluetooth.png": {
+      "sha256": "a7073a27b9810924d8a54bf4c07018713698a81a125588f26f183b257298cc1f",
+      "bytes": 322
+    },
+    "skins/theme1/icon/icon_web_foreward.png": {
+      "sha256": "4e69ed67fec2444918b33a8d1c6fe265cf36c19635854fe181b9b46d299774bd",
+      "bytes": 1002
+    },
+    "skins/theme1/icon/icon_stop.png": {
+      "sha256": "c08c8dd9800410841c38d7d5bd8487f5c853cdce77778dec88f3798933e94de6",
+      "bytes": 1046
+    },
+    "skins/theme1/icon/icon_light_on.png": {
+      "sha256": "0eee548687d2a76abf6e867c9a28fc05b0a6abd0bdcab99c3358b4b7494b11b0",
+      "bytes": 458
+    },
+    "skins/theme1/icon/tab_customlight.png": {
+      "sha256": "fecf1883104677059b5a52e7163b1d0414ffeb6d0c516fc0314756b207bbf7a4",
+      "bytes": 1247
+    },
+    "skins/theme1/icon/icon_multimedia.png": {
+      "sha256": "cae603a6192a70f94f589946189faa62ea110ab18bfbac79f4ea7a885943a658",
+      "bytes": 1180
+    },
+    "skins/theme1/icon/icon_music.png": {
+      "sha256": "28831eee1305c467eb8abcf1ed3875e3b0ee542cdb65a5123420f2ccb28a89b4",
+      "bytes": 1379
+    },
+    "skins/theme1/icon/icon_menu.png": {
+      "sha256": "e78e46eee40887f0dd0776916c07c3d9a87493013e98cacb92fda111bb6181e8",
+      "bytes": 273
+    },
+    "skins/theme1/icon/icon_lightmode.png": {
+      "sha256": "502b87eb89dcb6b2c43b79eef890f63dd9833b3468446bd01207a1475f76a1a2",
+      "bytes": 1514
+    },
+    "skins/theme1/icon/icon_tft.png": {
+      "sha256": "47ad3d9d7b725b188891ded15553490c4dcc149a87705869e0326db7bf8e2d72",
+      "bytes": 663
+    },
+    "skins/theme1/icon/icon_brightness_up.png": {
+      "sha256": "046ff6c9f581db19f07887781d77638791fc134233874ebdcaf2ab05ac0de68a",
+      "bytes": 415
+    },
+    "skins/theme1/icon/icon_customlight.png": {
+      "sha256": "db806fb3f69d84056cf7f3d602d24ff3b91cac6aa04da2a59a1cb4c57e603d0f",
+      "bytes": 505
+    },
+    "skins/theme1/icon/tab_music.png": {
+      "sha256": "b943c29b2ef59976fa7a3a8628a45ca9344e8261d5b4521d64522351b2140b22",
+      "bytes": 2535
+    },
+    "skins/theme1/icon/tab_light.png": {
+      "sha256": "a297c42405e3d9440ae4059766ce16345097ee846db5c788c3422bdad97362e2",
+      "bytes": 3886
+    },
+    "skins/theme1/icon/icon_battery_bkg.png": {
+      "sha256": "320c64da5c62455aa6929e23fd46ab0f661309bf34385658430cf25e17758313",
+      "bytes": 529
+    },
+    "skins/theme1/icon/icon_userlight.png": {
+      "sha256": "2021bc97252703525aaedc99ea45352407e8a718bd10ed6a838fba8d4ceed4c2",
+      "bytes": 1560
+    },
+    "skins/theme1/logo/logo.png": {
+      "sha256": "d4819220b2b816b309332bc21098b5005d87fd100a51ebba95d78f9def83c2df",
+      "bytes": 2856
+    },
+    "gif/AJAZZ AK820Pro/0.gif": {
+      "sha256": "63d936b73caa11d5f8e39ba92047b3ca910850405fff03b3c921dc73876006b3",
+      "bytes": 77285
+    },
+    "device/home_keyboard_disconnected.png": {
+      "sha256": "8901924f3f10894728c52d9c3acac44cb600ac4e7d289c0a0f6328e1a19e6f26",
+      "bytes": 288995
+    },
+    "device/home_keyboard_connected.png": {
+      "sha256": "a2b6107765c58769db60e24f11e59ae031703d02a6ea29153b9245bcdf628d12",
+      "bytes": 328443
+    }
+  },
+  "existing_files": {
+    "mui.dll": {
+      "sha256": "c82143d0e3ba1c782284579e134f95fe3bd310868038f32580799ca73c27c4f1",
+      "bytes": 1193472
+    },
+    "DeviceDriver.exe": {
+      "sha256": "14b6919b59b86f6bd1465e544032b41ca4f12ca35e36bd81d3ab33aca14a605a",
+      "bytes": 1802752
+    },
+    "mfc140u.dll": {
+      "sha256": "b46304b5035e099947f3fda35e637d34f9e8dd194021b583efff74d547048340",
+      "bytes": 4862264
+    },
+    "msvcp140.dll": {
+      "sha256": "a26e91d25f8dd72271d2cfc4c045fc5e9cc2ecb23e1195674e54e4ca92d780da",
+      "bytes": 440120
+    },
+    "vcruntime140.dll": {
+      "sha256": "a33d145b8f2a8c72c34e9914bb734372838fdd0eff36f327ac475cdb222536f4",
+      "bytes": 79672
+    },
+    "config.xml": {
+      "sha256": "025e16c70edfb1eed0c5401a464ea711273586a1b9a909d68764a512f1a88e9c",
+      "bytes": 990
+    },
+    "gif/AJAZZ AK820Pro/0.gif": {
+      "sha256": "63d936b73caa11d5f8e39ba92047b3ca910850405fff03b3c921dc73876006b3",
+      "bytes": 77285
+    },
+    "language/1033.lan": {
+      "sha256": "e4b117ddae7e346347df6e4ff01d1705a22bc24602c17887b962975cadc0153d",
+      "bytes": 19678
+    },
+    "language/1028.lan": {
+      "sha256": "0cdb48d3fb05e5a17b6c191570999de12aa9df9468fb8e8749a670fd77649a9d",
+      "bytes": 8850
+    },
+    "language/2052.lan": {
+      "sha256": "62130763095d95f34b9b6a078a7a153fd03a54cfd5b599d2e0ae1291528caecf",
+      "bytes": 8812
+    },
+    "language/1058.lan": {
+      "sha256": "589ac0c7c705f73ae143761c3a99ede447357563dddcc6769749b78c6a76d73b",
+      "bytes": 24032
+    },
+    "layouts/rgb-keyboard.xml": {
+      "sha256": "55bb5e48628a7434b7b0b9529d650a0553def3bf54cb419c9d83aab6effd6752",
+      "bytes": 15588
+    },
+    "skins/theme1/imgbtn_lcd_edit.png": {
+      "sha256": "3a35d02c1c88043b8f5cdd04866cabf42d6c3f53c0af1a248074355f8b33e114",
+      "bytes": 671
+    },
+    "skins/theme1/img_btn_layer_p.png": {
+      "sha256": "7cf76727d32077cc61cf779feae865e77e749895866960219de0a3b9704c0e06",
+      "bytes": 2331
+    },
+    "skins/theme1/sysbtn_close.png": {
+      "sha256": "7861e25a1da88a5e36665fb23c6077abfa532b582325ca7010c0c5e7340c531a",
+      "bytes": 1025
+    },
+    "skins/theme1/img_direction_bottom.png": {
+      "sha256": "775bd272fb8310aeb00576a2cf77d2d521aa5f2dcaf0a8fe6c562325c72f4546",
+      "bytes": 696
+    },
+    "skins/theme1/imgbtn_lcd_del.png": {
+      "sha256": "d2bf8f078b4ec63654cfdcabec8b2eb11442e2a74c4465f60dfb08e638889ab0",
+      "bytes": 999
+    },
+    "skins/theme1/imgbtn_lcd_add.png": {
+      "sha256": "7a970e5d82631ab65d22790117924ed50038dfa271c16e39bdf7e26903c71c03",
+      "bytes": 142
+    },
+    "skins/theme1/img_circlepalette.png": {
+      "sha256": "a78e78d68dce4ce6d1ba1c9c269c764a3082afad4cf2d7f31ac0918b9b9cd874",
+      "bytes": 17138
+    },
+    "skins/theme1/imageview_item_hover.png": {
+      "sha256": "672d974ff76361d0cff6bd922d088e422ecda4188fb76816049a1cde3b84b5f2",
+      "bytes": 669
+    },
+    "skins/theme1/lcdlist_item_hover.png": {
+      "sha256": "aa4c97cf5733ed060c8acc91777a8c1e99b37437a0e35a7273c573ce388f5b6d",
+      "bytes": 989
+    },
+    "skins/theme1/btn_apply.png": {
+      "sha256": "accbd9900605a9ac96b54983f1d002ff579f4a0e75b3e84c24c1d52d79f6990e",
+      "bytes": 2340
+    },
+    "skins/theme1/imageview_item_normal.png": {
+      "sha256": "4ebf4649c8871c3beabfc1fd95bafee1f615b644f52892a19762095de3c41098",
+      "bytes": 478
+    },
+    "skins/theme1/img_key_edit.png": {
+      "sha256": "579c63b722a80dd35d855310fc748a948c73d71143b82d4f5eb19de4f227dcc6",
+      "bytes": 341
+    },
+    "skins/theme1/img_menubkg.png": {
+      "sha256": "917a556b03c93b605fbe2333d966c3f18b4453c8f05cba489d1c52a43ec84199",
+      "bytes": 3139
+    },
+    "skins/theme1/img_edit.png": {
+      "sha256": "01552ac415a12aca5959c02b96eb1883935addb500c44914358e98b85b144656",
+      "bytes": 772
+    },
+    "skins/theme1/imgbtn_more.png": {
+      "sha256": "b628c42d507eee72d7ca61038fb520b3daafd50062c3bc25d6a6041101d9f230",
+      "bytes": 1927
+    },
+    "skins/theme1/img_scroll_v.png": {
+      "sha256": "122dbb67d6bb316fd8b5d3ec77bda1f86deddf4435f70d73b86d2a25b94e8433",
+      "bytes": 524
+    },
+    "skins/theme1/btn_record_time.png": {
+      "sha256": "31cf05bda0caea1cbae0346ff8ef33c73b87fadc40a1a1a589b8182b6d753403",
+      "bytes": 1737
+    },
+    "skins/theme1/btn_record_del.png": {
+      "sha256": "89de525bfcbf225a17f99cd1569e05bed3ed586677c80ba86942da9dfb5ca2ee",
+      "bytes": 1949
+    },
+    "skins/theme1/main_bkg.png": {
+      "sha256": "dfeaa3a8e2471279ac49e6c2b1594664b8170e01e8344c2d4ae5b4dcf6897473",
+      "bytes": 3800
+    },
+    "skins/theme1/img_loading_bkg.png": {
+      "sha256": "f3e25fc78798a44011a269b7d559a61051fcef4fd7a0b74f8d62c04c2830ef28",
+      "bytes": 699
+    },
+    "skins/theme1/img_direction_left.png": {
+      "sha256": "8cead6afb3a0605c54d9fec940cf2a28f0a12a75bf4ab2f37cf5d00fde8bba81",
+      "bytes": 774
+    },
+    "skins/theme1/main_bkg.gif": {
+      "sha256": "a8c97bf1e49c41b84e65da6ce025b8150ff0033be0f6a6522b72c7900fcbb5de",
+      "bytes": 22558548
+    },
+    "skins/theme1/imgbtn_lcd_copy.png": {
+      "sha256": "d432ceacad398a973430fbc787c1a384aaa7a18d76eb745a83ef05db8cf47ba9",
+      "bytes": 977
+    },
+    "skins/theme1/btn_checkbox.png": {
+      "sha256": "52ff9ef23fb525a8f8b247e0a0f5a8f90fa0d8dd69699a111da58690bc80afa4",
+      "bytes": 3516
+    },
+    "skins/theme1/btn_openfile.png": {
+      "sha256": "be859a7217d931cb82885ab318c49c94b7682fc7cdcd062253676ddfb6874c6f",
+      "bytes": 1360
+    },
+    "skins/theme1/imgbtn_lcd_revoke.png": {
+      "sha256": "429ec71e8cfbdfd449dc7142e477c237108fb68d550e831735983e6387318b6a",
+      "bytes": 807
+    },
+    "skins/theme1/home_bkg.png": {
+      "sha256": "57df279dc0f559b9d94dfd9a12e1906c3280b58eeb88e870c9cc86317051720a",
+      "bytes": 1090712
+    },
+    "skins/theme1/img_thumb.png": {
+      "sha256": "4434815d2868981432354b46474707c097d68d06976e91c98d1d98b7ff946358",
+      "bytes": 1598
+    },
+    "skins/theme1/imgbtn_lcd_addtext.png": {
+      "sha256": "0141dc9ef375014823b5cc87689eb15c9e820def42621a019cf76774b80308be",
+      "bytes": 613
+    },
+    "skins/theme1/btn_cancel.png": {
+      "sha256": "accbd9900605a9ac96b54983f1d002ff579f4a0e75b3e84c24c1d52d79f6990e",
+      "bytes": 2340
+    },
+    "skins/theme1/btn_record_up.png": {
+      "sha256": "79f6baab5768ae7787a7b21a6fcc1947ceafe63ece6541a11dc61ff9d59adfe5",
+      "bytes": 1146
+    },
+    "skins/theme1/DeviceDriver.ico": {
+      "sha256": "f99415ae61baeb00e3882af844d27cfeb3c506b25ddf2a05da4c59c912e6a21d",
+      "bytes": 67646
+    },
+    "skins/theme1/img_key_edit_check.png": {
+      "sha256": "aa0f5a6925b55faf3d6a8dc9c5f4d01d65d225a1fc5a272b3ede11d7e855871a",
+      "bytes": 355
+    },
+    "skins/theme1/sysbtn_min.png": {
+      "sha256": "46c45a9301cd34ca82ed5390d3a9839294878d99b32621898f8c15d6b4bad3fe",
+      "bytes": 1202
+    },
+    "skins/theme1/img_edit2.png": {
+      "sha256": "e35034fe83cd72d7c88367a3b5e836006d94acf5e188ad7916c50ee30bb2c9b5",
+      "bytes": 541
+    },
+    "skins/theme1/btn_radiobox.png": {
+      "sha256": "7ca397dcfd58f105f2a07eb624044160fd444a98a615301574922d20502c875b",
+      "bytes": 5594
+    },
+    "skins/theme1/imgbtn_lcd_erase.png": {
+      "sha256": "0eff54221fe34bd7addffeb99fb03742816e6b962a0c1660d801d02d2144492e",
+      "bytes": 976
+    },
+    "skins/theme1/imgbtn_add.png": {
+      "sha256": "afc9f6de81f836caa433d92f9762afb8542047b808dcf0ecf94f06d59ffadcc9",
+      "bytes": 441
+    },
+    "skins/theme1/loading.gif": {
+      "sha256": "a7fb5f23f22ef424499b397af09f25d61bc5787afaf7df89e0b671a24156d71e",
+      "bytes": 8676
+    },
+    "skins/theme1/img_help.png": {
+      "sha256": "952aa5c1714ed61113a2ad51c9322e84880af4d1fc56743d499f99f9d75973dd",
+      "bytes": 388
+    },
+    "skins/theme1/img_tip_bk.png": {
+      "sha256": "ac9d4eb64e452c695771a68ead8f2f0f88e277fd73fc841af76da74b86b1a3bf",
+      "bytes": 374
+    },
+    "skins/theme1/img_btn_layer_n.png": {
+      "sha256": "accbd9900605a9ac96b54983f1d002ff579f4a0e75b3e84c24c1d52d79f6990e",
+      "bytes": 2340
+    },
+    "skins/theme1/main_sysbtn_website.png": {
+      "sha256": "95398a51f7692c52b00c6e1fb95724665c7e8b2755f2294c8f32e0bd02746a80",
+      "bytes": 3250
+    },
+    "skins/theme1/btn_record_down.png": {
+      "sha256": "600645896133b83658a4697cba15ff6f93a8c828e15844100edae138f9eecd62",
+      "bytes": 1124
+    },
+    "skins/theme1/imgbtn_del.png": {
+      "sha256": "176427d3e59c9b510be86b79e1126d04723ad488d81f187a8e5faa24c6d137fe",
+      "bytes": 1045
+    },
+    "skins/theme1/img_slider_back.png": {
+      "sha256": "c4e589e380549a6c417b0bfd392c27e60891f081dc5bfa80065557f87394e0f2",
+      "bytes": 364
+    },
+    "skins/theme1/main_sysbtn_close.png": {
+      "sha256": "e77bb51541821d275de493998e8aa4d847b484d2e291d5c42672d49415f129c7",
+      "bytes": 1324
+    },
+    "skins/theme1/imgbtn_import.png": {
+      "sha256": "f26f23c018b5c30fe90eb0058b480d2e52ed9349db3539c51be46d01c8133991",
+      "bytes": 1534
+    },
+    "skins/theme1/main_sysbtn_store.png": {
+      "sha256": "e381638753b1d74a17529bc58c2e79cbdaea926a441c63afaa91770ce147e7b5",
+      "bytes": 2178
+    },
+    "skins/theme1/img_combobox.png": {
+      "sha256": "d7674f6a7805c4ceb5a373eb4b06576284601592cedd2869be57b5d1df260bc8",
+      "bytes": 1662
+    },
+    "skins/theme1/imgbtn_edit.png": {
+      "sha256": "fa9b9dac20ec61da91f873b8752d77b10228172f07b744024d472ae3c161e9d9",
+      "bytes": 1621
+    },
+    "skins/theme1/lcdlist_item_normal.png": {
+      "sha256": "1305f9d1b6b8bfeb0cdd4c8c4ec37e7a5458e94eacd99c9a1c1bf5fdf93773e0",
+      "bytes": 762
+    },
+    "skins/theme1/img_direction_right.png": {
+      "sha256": "a04fa6a2e810765110ce39eebf5e0a24df81a6045e31c1e4da910a670b3aa5fa",
+      "bytes": 782
+    },
+    "skins/theme1/img_direction_top.png": {
+      "sha256": "61918821be83132b8718aa31eb033629a264d31efc7d0501c0eb35a5eba0ed3e",
+      "bytes": 648
+    },
+    "skins/theme1/imgbtn_export.png": {
+      "sha256": "960afb751236aefec0356c5dea770fe1d716b861203086e657198e17647ccaaa",
+      "bytes": 1640
+    },
+    "skins/theme1/updatetips_bkg.png": {
+      "sha256": "e6047038294170d502905cbc50aef9c88c5cd0a7837c755cb4aa82f06e0885cf",
+      "bytes": 4196
+    },
+    "skins/theme1/main_sysbtn_min.png": {
+      "sha256": "c7868453188eade03ffe2d38a7cacfc86a13ed73c30101824e9d3e004d20a07e",
+      "bytes": 521
+    },
+    "skins/theme1/img_lcdedit_bkg.png": {
+      "sha256": "3971a6b5e4a66a667149d5f53ba0cea6e3a493a9726fe81af7b3d2da0f03665d",
+      "bytes": 264
+    },
+    "skins/theme1/keyboard/img_keyboard_layout.png": {
+      "sha256": "87303223f4187adb71425ae3478ee44f1f62368fcaea6bffe12d195fabf8b1a9",
+      "bytes": 198851
+    },
+    "skins/theme1/icon/icon_playpause.png": {
+      "sha256": "659984961f3b0d07db3a6723a83a58df059f4b61162ed694aacff838dbbeb940",
+      "bytes": 1058
+    },
+    "skins/theme1/icon/tab_config.png": {
+      "sha256": "ad0577541b09ff04b30feb2bdd283dbb500ab99273be0021223add8a4eb8522d",
+      "bytes": 5400
+    },
+    "skins/theme1/icon/icon_pre.png": {
+      "sha256": "7e0e1702366afb7d2ae0a28d1144b2ed97d91ac9d35e555a364369272bde96e2",
+      "bytes": 1114
+    },
+    "skins/theme1/icon/usb_mode.png": {
+      "sha256": "e3ec140f288ebbb12580f6ec1f14e18481acccb316026424f8e9f4780844c690",
+      "bytes": 635
+    },
+    "skins/theme1/icon/icon_pc.png": {
+      "sha256": "2f04bd4f0ced7d94d65dc0766ea29c4c3d99f834c05a51d4a2e089a70140d7e9",
+      "bytes": 1214
+    },
+    "skins/theme1/icon/icon_colors.png": {
+      "sha256": "bee6b8b2aa39572310f661b8aeeb810f873ea1884ff681cff3db5338735bcc28",
+      "bytes": 1213
+    },
+    "skins/theme1/icon/tab_sidelight.png": {
+      "sha256": "a297c42405e3d9440ae4059766ce16345097ee846db5c788c3422bdad97362e2",
+      "bytes": 3886
+    },
+    "skins/theme1/icon/icon_key_light.png": {
+      "sha256": "70507172c2a907851baca229c2052ebb8b1ee4df4b0e2975f4a9e61eab1ad240",
+      "bytes": 499
+    },
+    "skins/theme1/icon/icon_web_foreward.png": {
+      "sha256": "4e69ed67fec2444918b33a8d1c6fe265cf36c19635854fe181b9b46d299774bd",
+      "bytes": 1002
+    },
+    "skins/theme1/icon/tab_customlight.png": {
+      "sha256": "fecf1883104677059b5a52e7163b1d0414ffeb6d0c516fc0314756b207bbf7a4",
+      "bytes": 1247
+    },
+    "skins/theme1/icon/icon_charge.png": {
+      "sha256": "150795f5a123a3b3f5c1ee7fd36e4d0e441a75640afd4c39e510287ffbcbf601",
+      "bytes": 471
+    },
+    "skins/theme1/icon/icon_light_on.png": {
+      "sha256": "0eee548687d2a76abf6e867c9a28fc05b0a6abd0bdcab99c3358b4b7494b11b0",
+      "bytes": 458
+    },
+    "skins/theme1/icon/icon_web_refresh.png": {
+      "sha256": "c74736d8a6532bc325f801d7a167b6bded137e8007bb0a04a4f9a8ffce9461f8",
+      "bytes": 1206
+    },
+    "skins/theme1/icon/icon_customlayout.png": {
+      "sha256": "c383311cab81745b08fb1ec9465ca848e9b4eb0497f820c36e7d82439c7edd94",
+      "bytes": 756
+    },
+    "skins/theme1/icon/icon_input_up.png": {
+      "sha256": "58896bc3a4536f9cdcb8982be97e17b4d8cb5fc0b76672a14a58096710fc692e",
+      "bytes": 336
+    },
+    "skins/theme1/icon/icon_lcd_add.png": {
+      "sha256": "ef3c3db4ad58d76f47ead885457541636f38c5163f9446992dce6e46bf617419",
+      "bytes": 433
+    },
+    "skins/theme1/icon/icon_lightmode.png": {
+      "sha256": "502b87eb89dcb6b2c43b79eef890f63dd9833b3468446bd01207a1475f76a1a2",
+      "bytes": 1514
+    },
+    "skins/theme1/icon/icon_web_backward.png": {
+      "sha256": "9f7825cf71d6eb51b1e09af94ae420c7e216b6e726b7828a00a453496def1c6d",
+      "bytes": 990
+    },
+    "skins/theme1/icon/icon_key_right.png": {
+      "sha256": "0d6ac104c6ce82a5c0d2d9080e13bb0a89c74252cbaacad149ccfe1dd746603c",
+      "bytes": 291
+    },
+    "skins/theme1/icon/icon_music.png": {
+      "sha256": "28831eee1305c467eb8abcf1ed3875e3b0ee542cdb65a5123420f2ccb28a89b4",
+      "bytes": 1379
+    },
+    "skins/theme1/icon/icon_multimedia.png": {
+      "sha256": "cae603a6192a70f94f589946189faa62ea110ab18bfbac79f4ea7a885943a658",
+      "bytes": 1180
+    },
+    "skins/theme1/icon/icon_email.png": {
+      "sha256": "e2c92dd1d4c79809b32c819aeba9c3847e0cf1caf638185854ca540d1073cc58",
+      "bytes": 1128
+    },
+    "skins/theme1/icon/icon_favorites.png": {
+      "sha256": "02c795e894e5a0c4149e84ebc361ebe3beff31d99b5f48bd10e4e3fc8b64b266",
+      "bytes": 1113
+    },
+    "skins/theme1/icon/tab_music.png": {
+      "sha256": "b943c29b2ef59976fa7a3a8628a45ca9344e8261d5b4521d64522351b2140b22",
+      "bytes": 2535
+    },
+    "skins/theme1/icon/icon_brightness_up.png": {
+      "sha256": "046ff6c9f581db19f07887781d77638791fc134233874ebdcaf2ab05ac0de68a",
+      "bytes": 415
+    },
+    "skins/theme1/icon/icon_circle.png": {
+      "sha256": "e0e357bea9b3609d546813f979a79579f0761d00caccc301ee9546658b632497",
+      "bytes": 1308
+    },
+    "skins/theme1/icon/icon_next.png": {
+      "sha256": "37a006389ebd6833c86d17ccab8fc0df98cca5c0d3cd62cbd6688a6b344b2293",
+      "bytes": 1097
+    },
+    "skins/theme1/icon/icon_input_down.png": {
+      "sha256": "22edbe93cf1ebfd36985131450e99cb449176201d29350fa36cf770bfc51aea3",
+      "bytes": 338
+    },
+    "skins/theme1/icon/icon_bluetooth.png": {
+      "sha256": "a7073a27b9810924d8a54bf4c07018713698a81a125588f26f183b257298cc1f",
+      "bytes": 322
+    },
+    "skins/theme1/icon/icon_config.png": {
+      "sha256": "d0245d634d92074b8d2cc7bf477a666ea989c8d46e9ceb2c4ccf6e6467e09048",
+      "bytes": 1959
+    },
+    "skins/theme1/icon/icon_userlight.png": {
+      "sha256": "2021bc97252703525aaedc99ea45352407e8a718bd10ed6a838fba8d4ceed4c2",
+      "bytes": 1560
+    },
+    "skins/theme1/icon/icon_win.png": {
+      "sha256": "63d72814f16d139ba2c2f672e784df42cdf7eaeadb1ea5f7b215386b8198e2d7",
+      "bytes": 222
+    },
+    "skins/theme1/icon/icon_file.png": {
+      "sha256": "54504c198616b3fe65d5381e687b1c55163968830dced373545328374fd81368",
+      "bytes": 633
+    },
+    "skins/theme1/icon/icon_batteryvalue.png": {
+      "sha256": "9c2c850a96f6d1fb8f215a3a437d64c8e64d3857ca04d14dbff2bdf6678a5ffd",
+      "bytes": 353
+    },
+    "skins/theme1/icon/icon_vol_up.png": {
+      "sha256": "2b359269459c139d01415dfd7f1a8c3571506d27334ebd2fd46e0cfae6f91a2d",
+      "bytes": 1209
+    },
+    "skins/theme1/icon/icon_stop.png": {
+      "sha256": "c08c8dd9800410841c38d7d5bd8487f5c853cdce77778dec88f3798933e94de6",
+      "bytes": 1046
+    },
+    "skins/theme1/icon/icon_brightness_down.png": {
+      "sha256": "046ff6c9f581db19f07887781d77638791fc134233874ebdcaf2ab05ac0de68a",
+      "bytes": 415
+    },
+    "skins/theme1/icon/tab_customkey.png": {
+      "sha256": "e3a5c384cb93f2e78c469913a7722e6a11e832c2927df8fa3f630e6f5e41f349",
+      "bytes": 2391
+    },
+    "skins/theme1/icon/tab_home.png": {
+      "sha256": "8e5db80c10b1150ea6bcafbb989149b701878d57354a269bdc2ae4c03145264c",
+      "bytes": 4265
+    },
+    "skins/theme1/icon/icon_keyboard.png": {
+      "sha256": "77cece23b3c20561b6b9315d1a1914ffeec68fb73da636b0fd0510aeaba7de5c",
+      "bytes": 866
+    },
+    "skins/theme1/icon/tab_macro.png": {
+      "sha256": "05caba543ccebbc7b4da905c8d418645b9c6cfdcadd46f1be133fae892719cfb",
+      "bytes": 3140
+    },
+    "skins/theme1/icon/icon_tft.png": {
+      "sha256": "47ad3d9d7b725b188891ded15553490c4dcc149a87705869e0326db7bf8e2d72",
+      "bytes": 663
+    },
+    "skins/theme1/icon/tab_tft.png": {
+      "sha256": "b0b8c772531e5cede563ad6500ac8ee2db1b256f457b41a6ed4540936546e221",
+      "bytes": 1531
+    },
+    "skins/theme1/icon/icon_key_top.png": {
+      "sha256": "c3fe04d0c260f9341d5bef5d74718e3efe49c37feb6b4e12fd8fb3c85acdfc2b",
+      "bytes": 318
+    },
+    "skins/theme1/icon/icon_key_command.png": {
+      "sha256": "ec445f08925efa5401261b7cfab178910a60b3e72741410e7620d12550982635",
+      "bytes": 379
+    },
+    "skins/theme1/icon/tab_userlight.png": {
+      "sha256": "1734b78677b21431b32da9998c58945c65a6d461d9690f7a3650fa43b711a83a",
+      "bytes": 3957
+    },
+    "skins/theme1/icon/icon_key_bottom.png": {
+      "sha256": "d2aa116a0d0e1b1388a23973952c9a0ea20bcda992c1764340e68ffa85fe38be",
+      "bytes": 307
+    },
+    "skins/theme1/icon/icon_battery_bkg.png": {
+      "sha256": "320c64da5c62455aa6929e23fd46ab0f661309bf34385658430cf25e17758313",
+      "bytes": 529
+    },
+    "skins/theme1/icon/icon_vol_down.png": {
+      "sha256": "baac94fe1808285d1ea29e28f5aba31c86c23a302678620e956e8c6773f8f364",
+      "bytes": 1157
+    },
+    "skins/theme1/icon/icon_home.png": {
+      "sha256": "251f6fd5a88d49f078fb0545051615db02a39763ee9b2778b9569ac4694caa53",
+      "bytes": 1188
+    },
+    "skins/theme1/icon/icon_light_swicth.png": {
+      "sha256": "a2f9535f4b986cd56c094ec357029775ff00e5c3e1deb2413ed1b862767949a2",
+      "bytes": 598
+    },
+    "skins/theme1/icon/icon_customlight.png": {
+      "sha256": "db806fb3f69d84056cf7f3d602d24ff3b91cac6aa04da2a59a1cb4c57e603d0f",
+      "bytes": 505
+    },
+    "skins/theme1/icon/icon_key_enter.png": {
+      "sha256": "ddee5ba29e24f273b199c335e9a2a24eb6b9184a86e905869f31d8110fab2df5",
+      "bytes": 306
+    },
+    "skins/theme1/icon/icon_cal.png": {
+      "sha256": "6ab0b265b0a90cdb1a2ed0ff9b67b09364d3ab132c0e237eaa25b334b4060b67",
+      "bytes": 1187
+    },
+    "skins/theme1/icon/bt_mode.png": {
+      "sha256": "92caee5845e977cf9d4fb9a54e46e8b1ce9e3b855c9bcd83e3f700ffff40f7fb",
+      "bytes": 803
+    },
+    "skins/theme1/icon/24g_mode.png": {
+      "sha256": "e066ab570ad53aa91a6934aefaaae16e6cbdebcbca66569fc604a53f3fd589b8",
+      "bytes": 387
+    },
+    "skins/theme1/icon/icon_vol_mute.png": {
+      "sha256": "bc41f3abd3fb49102b0d016d635d236d705dba9a97477b5c50cb1f8b441e28ef",
+      "bytes": 1114
+    },
+    "skins/theme1/icon/icon_web_search.png": {
+      "sha256": "8601af83038bf51e43b92769f87eec2f740c7d11e31ee36a876a411df54d4111",
+      "bytes": 1276
+    },
+    "skins/theme1/icon/icon_input_delay.png": {
+      "sha256": "253b132b2760562b79ff71dcd70648036e928dcbc0a911a9f445518a76fc8a41",
+      "bytes": 507
+    },
+    "skins/theme1/icon/tab_light.png": {
+      "sha256": "a297c42405e3d9440ae4059766ce16345097ee846db5c788c3422bdad97362e2",
+      "bytes": 3886
+    },
+    "skins/theme1/icon/icon_macro.png": {
+      "sha256": "dbee6c5fa999b188c4094d2b250f691e5c7ab609a2a78bd692b39e3832dbe676",
+      "bytes": 1172
+    },
+    "skins/theme1/icon/icon_menu.png": {
+      "sha256": "e78e46eee40887f0dd0776916c07c3d9a87493013e98cacb92fda111bb6181e8",
+      "bytes": 273
+    },
+    "skins/theme1/icon/icon_web_stop.png": {
+      "sha256": "cfc0d9680c0cc3e8bceeb7be9cc2bab022673313062aac99f63e02ea17373a1e",
+      "bytes": 1242
+    },
+    "skins/theme1/icon/icon_palette_bar1.png": {
+      "sha256": "042ed1ebf1e5c134dfa4cfcc8d9c43ccd2475e457b946765bcfa56a5ef45fcc0",
+      "bytes": 133
+    },
+    "skins/theme1/icon/icon_key_left.png": {
+      "sha256": "1b50c92f4c0c0883ec82094b00d07c18f6590e8b1e25e9a9ee9bb20c5f90bef5",
+      "bytes": 287
+    },
+    "skins/theme1/logo/logo.png": {
+      "sha256": "d4819220b2b816b309332bc21098b5005d87fd100a51ebba95d78f9def83c2df",
+      "bytes": 2856
+    },
+    "font/OpenSans-Light.ttf": {
+      "sha256": "cf5f5184c1441a1660aa52526328e9d5c2793e77b6d8d3a3ad654bdb07ab8424",
+      "bytes": 222412
+    },
+    "font/OpenSans-Regular.ttf": {
+      "sha256": "e64e508b2aa2880f907e470c4550980ec4c0694d103a43f36150ac3f93189bee",
+      "bytes": 217360
+    },
+    "font/OpenSans-Semibold.ttf": {
+      "sha256": "aa3b0ef53db12e3d45094030cac0e69d384e44cc5978643dd4390041cad546e2",
+      "bytes": 221328
+    },
+    "font/OpenSans-ExtraBold.ttf": {
+      "sha256": "0fcbdb5cbeea00ae532352c7c94a7d288ebc911ba85f4d595012032dcab64ba8",
+      "bytes": 222584
+    },
+    "device/home_keyboard_connected.png": {
+      "sha256": "a2b6107765c58769db60e24f11e59ae031703d02a6ea29153b9245bcdf628d12",
+      "bytes": 328443
+    },
+    "device/home_keyboard_disconnected.png": {
+      "sha256": "8901924f3f10894728c52d9c3acac44cb600ac4e7d289c0a0f6328e1a19e6f26",
+      "bytes": 288995
+    }
+  }
+}
