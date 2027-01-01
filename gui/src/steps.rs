@@ -1,5 +1,6 @@
 //! Macro steps as the editor shows them.
 
+use ak820::apps::{Apps, Link, Signal};
 use ak820::{keys, macros};
 
 /// Modifiers that the editor offers, in the order of `Step::Press::modifiers`.
@@ -13,10 +14,19 @@ pub const MODIFIERS: [(&str, &str); 4] = [
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Step {
     Text(String),
-    Press { modifiers: [bool; 4], key: String },
+    Press {
+        modifiers: [bool; 4],
+        key: String,
+    },
     Wait(u16),
     Down(String),
     Up(String),
+    Open {
+        /// Empty until the user chooses an app.
+        app: String,
+        /// `None` if there are no signals left.
+        signal: Option<Signal>,
+    },
 }
 
 impl Step {
@@ -28,8 +38,8 @@ impl Step {
     }
 
     /// The form that `macros::parse` accepts.
-    fn to_text(&self) -> String {
-        match self {
+    fn to_text(&self) -> Result<String, String> {
+        Ok(match self {
             Step::Text(text) => format!("text:{text}"),
             Step::Press { modifiers, key } => MODIFIERS
                 .iter()
@@ -42,18 +52,41 @@ impl Step {
             Step::Wait(ms) => format!("wait:{ms}"),
             Step::Down(key) => format!("down:{key}"),
             Step::Up(key) => format!("up:{key}"),
-        }
+            Step::Open {
+                signal: Some(signal),
+                ..
+            } => signal.step(),
+            Step::Open { app, .. } if app.is_empty() => return Err("choose an app".into()),
+            Step::Open { .. } => {
+                return Err(format!(
+                    "macros can only open {} different apps",
+                    Signal::COUNT
+                ));
+            }
+        })
     }
 }
 
 pub fn store(steps: &[Step]) -> Result<Vec<u8>, String> {
-    let texts: Vec<_> = steps.iter().map(Step::to_text).collect();
+    let texts: Vec<_> = steps.iter().map(Step::to_text).collect::<Result<_, _>>()?;
     let texts: Vec<_> = texts.iter().map(String::as_str).collect();
     macros::parse(&texts)
 }
 
+/// What the desktop has to know for the macro to work.
+pub fn links(steps: &[Step]) -> Vec<Link> {
+    let link = |step: &Step| match step {
+        Step::Open { app, signal } => Some(Link {
+            signal: (*signal)?,
+            app: app.clone(),
+        }),
+        _ => None,
+    };
+    steps.iter().filter_map(link).collect()
+}
+
 /// Joins single presses into combinations and typed text where that means the same.
-pub fn read(stored: &[u8]) -> Vec<Step> {
+pub fn read(stored: &[u8], apps: &Apps) -> Vec<Step> {
     let text = macros::describe(stored);
     let mut rest: Vec<&str> = text.split_whitespace().collect();
     let mut steps = Vec::new();
@@ -75,6 +108,15 @@ pub fn read(stored: &[u8]) -> Vec<Step> {
             && modifiers[1]
         {
             *step = Step::Text(c.into());
+        }
+        if let Step::Press { .. } = step
+            && let Ok(text) = step.to_text()
+            && let Some(link) = apps.opened_by(&text)
+        {
+            *step = Step::Open {
+                app: link.app.clone(),
+                signal: Some(link.signal),
+            };
         }
     }
     steps
@@ -170,8 +212,24 @@ mod tests {
             Step::Up("left-shift".into()),
             text("A"),
         ];
-        assert_eq!(read(&store(&steps).unwrap()), steps);
-        assert_eq!(read(&stored(&["a"])), [Step::press("a")]);
+        let apps = Apps::default();
+        assert_eq!(read(&store(&steps).unwrap(), &apps), steps);
+        assert_eq!(read(&stored(&["a"]), &apps), [Step::press("a")]);
+    }
+
+    #[test]
+    fn reads_back_every_app() {
+        let mut apps = Apps::default();
+        let steps: Vec<_> = (0..Signal::COUNT)
+            .map(|number| Step::Open {
+                app: number.to_string(),
+                signal: apps.signal(&number.to_string()),
+            })
+            .collect();
+        assert_eq!(read(&store(&steps).unwrap(), &apps), steps);
+        let app = "one too many".to_owned();
+        let signal = apps.signal(&app);
+        assert!(store(&[Step::Open { app, signal }]).is_err());
     }
 
     #[test]
@@ -191,7 +249,11 @@ mod tests {
             ],
         ] {
             let stored = stored(steps);
-            assert_eq!(store(&read(&stored)).unwrap(), stored, "{steps:?}");
+            assert_eq!(
+                store(&read(&stored, &Apps::default())).unwrap(),
+                stored,
+                "{steps:?}"
+            );
         }
     }
 }

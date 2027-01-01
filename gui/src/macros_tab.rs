@@ -2,12 +2,13 @@
 
 use std::collections::BTreeMap;
 
+use ak820::apps::Apps;
 use ak820::macros::SLOTS;
 use ak820::session::Snapshot;
 use eframe::egui::{Align, Button, DragValue, Layout, TextEdit, Ui, vec2};
 
 use crate::app::App;
-use crate::keys_tab::{modifier_buttons, picker};
+use crate::keys_tab::{modifier_buttons, named_picker, picker};
 use crate::steps::{self, Step};
 use crate::text::{pretty, sentence};
 use crate::theme::{hint, panel, primary};
@@ -37,7 +38,7 @@ impl Draft {
     }
 
     /// Follows what the keyboard holds now. Returns false if the macro was deleted.
-    fn follow(&mut self, now: Option<&Vec<u8>>) -> bool {
+    fn follow(&mut self, now: Option<&Vec<u8>>, apps: &Apps) -> bool {
         if now == self.stored.as_ref() {
             return true;
         }
@@ -45,7 +46,7 @@ impl Draft {
             return false;
         };
         if self.is_saved() {
-            self.steps = steps::read(now);
+            self.steps = steps::read(now, apps);
         }
         self.stored = Some(now.clone());
         true
@@ -54,9 +55,9 @@ impl Draft {
 
 impl MacrosTab {
     /// Follows what the keyboard holds now.
-    pub fn follow(&mut self, stored: &[(usize, Vec<u8>)]) {
+    pub fn follow(&mut self, stored: &[(usize, Vec<u8>)], apps: &Apps) {
         self.drafts
-            .retain(|slot, draft| draft.follow(held(stored, *slot)));
+            .retain(|slot, draft| draft.follow(held(stored, *slot), apps));
     }
 
     /// The first macro with work that is not on the keyboard.
@@ -87,7 +88,7 @@ impl App {
             return;
         }
         ui.heading("Let one key do a whole series");
-        ui.label("A macro types text or presses keys for you.");
+        ui.label("A macro types text, presses keys or opens apps for you.");
         ui.add_space(8.0);
         ui.horizontal_top(|ui| {
             let down = Layout::top_down(Align::Min);
@@ -146,7 +147,7 @@ impl App {
             let draft = drafts.remove(&slot).or_else(|| {
                 let data = held(&snapshot.stored.macros, slot)?;
                 Some(Draft {
-                    steps: steps::read(data),
+                    steps: steps::read(data, &self.apps),
                     stored: Some(data.clone()),
                     focus: None,
                 })
@@ -161,7 +162,7 @@ impl App {
         ui.heading(format!("Macro {}", slot + 1));
         self.run_by(ui, snapshot, slot);
         ui.add_space(8.0);
-        edit_steps(ui, &mut draft);
+        edit_steps(ui, &mut draft, &mut self.apps);
         ui.add_space(8.0);
         if self.macro_buttons(ui, snapshot, slot, &draft) {
             self.macros.drafts.insert(slot, draft);
@@ -203,7 +204,8 @@ impl App {
             let changed = new.as_ref().ok() != draft.stored.as_ref();
             let save = primary("Save macro");
             if ui.add_enabled(new.is_ok() && changed, save).clicked() {
-                self.send(Task::SetMacro(slot, new.clone().ok()));
+                let links = steps::links(&draft.steps);
+                self.send(Task::SetMacro(slot, new.clone().ok(), links));
             }
             if changed || draft.stored.is_none() {
                 let text = match draft.stored {
@@ -216,7 +218,7 @@ impl App {
                 let in_use = snapshot.stored.keys_running(slot).next().is_some();
                 let delete = ui.add_enabled(!in_use, Button::new("Delete macro"));
                 if delete.clicked() {
-                    self.send(Task::SetMacro(slot, None));
+                    self.send(Task::SetMacro(slot, None, Vec::new()));
                 }
                 delete.on_disabled_hover_text("First give its key another action, in Keys");
             }
@@ -234,7 +236,7 @@ impl App {
     }
 }
 
-fn edit_steps(ui: &mut Ui, draft: &mut Draft) {
+fn edit_steps(ui: &mut Ui, draft: &mut Draft, apps: &mut Apps) {
     let Draft { steps, focus, .. } = draft;
     let focused = focus.take();
     let (mut remove, mut raise) = (None, None);
@@ -242,7 +244,7 @@ fn edit_steps(ui: &mut Ui, draft: &mut Draft) {
     for (index, step) in steps.iter_mut().enumerate() {
         ui.push_id(index, |ui| {
             ui.horizontal(|ui| {
-                edit_step(ui, index, step, focused == Some(index));
+                edit_step(ui, index, step, focused == Some(index), apps);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if ui.button("Remove").clicked() {
                         remove = Some(index);
@@ -281,10 +283,18 @@ fn edit_steps(ui: &mut Ui, draft: &mut Draft) {
                 steps.push(step);
             }
         }
+        let open = ui.add_enabled(apps.supported, Button::new("Open an app"));
+        if open.clicked() {
+            steps.push(Step::Open {
+                app: String::new(),
+                signal: None,
+            });
+        }
+        open.on_disabled_hover_text("Only works on the Cinnamon desktop of Linux Mint");
     });
 }
 
-fn edit_step(ui: &mut Ui, index: usize, step: &mut Step, focus: bool) {
+fn edit_step(ui: &mut Ui, index: usize, step: &mut Step, focus: bool, apps: &mut Apps) {
     match step {
         Step::Text(text) => {
             let label = ui.label("Type");
@@ -316,6 +326,18 @@ fn edit_step(ui: &mut Ui, index: usize, step: &mut Step, focus: bool) {
         Step::Up(key) => {
             let label = ui.label("Let go of");
             picker(ui, &label, ("up", index), key, steps::buttons());
+        }
+        Step::Open { app, signal } => {
+            let label = ui.label("Open");
+            let before = app.clone();
+            let options = apps.installed.iter().map(|(id, _)| id.as_str());
+            named_picker(ui, &label, ("open", index), app, options, |app| match app {
+                "" => "Choose an app".into(),
+                app => apps.name(app).into(),
+            });
+            if *app != before {
+                *signal = apps.signal(app);
+            }
         }
     }
 }

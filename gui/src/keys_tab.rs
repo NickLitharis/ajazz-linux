@@ -409,6 +409,18 @@ pub fn picker(
     chosen: &mut String,
     options: impl Iterator<Item = &'static str>,
 ) {
+    named_picker(ui, label, id, chosen, options, option_name);
+}
+
+/// A list with a search field, for options that are shown under another name.
+pub fn named_picker<'a>(
+    ui: &mut Ui,
+    label: &Response,
+    id: impl std::hash::Hash + Copy + std::fmt::Debug,
+    chosen: &mut String,
+    options: impl Iterator<Item = &'a str>,
+    option_name: impl Fn(&str) -> String,
+) {
     let search_id = Id::unique(("search", id));
     let list = ComboBox::from_id_salt(id)
         .selected_text(option_name(chosen))

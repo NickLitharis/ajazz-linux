@@ -50,6 +50,8 @@ ak820 --help
 
 A profile holds your keys, lighting, macros and settings, so that you can switch between setups. Save and use them in Profiles, switch and save at the bottom left of the window, or run `ak820 profile save Games` and `ak820 profile use Games`. They are kept on this computer, in `~/.local/share/ak820/profiles`.
 
+On the Cinnamon desktop of Linux Mint, a macro can also open apps. The window adds a shortcut for each app to the system settings, under Keyboard, Shortcuts, Custom Shortcuts. These shortcuts belong to this computer, so on another one the macro does nothing until you choose the app again. They stay when you delete a macro, and you can remove them there.
+
 Backups and profiles do not include the screen picture.
 
 Holding Fn+Space resets the keyboard to its factory settings. To turn that off, open Keys, choose Together with Fn, click Space, and save the action Nothing. Or run `ak820 key fn+space none`.

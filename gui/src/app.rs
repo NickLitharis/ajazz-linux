@@ -21,6 +21,7 @@ use crate::screen_tab::ScreenTab;
 use crate::text::sentence;
 use crate::theme::{self, hint, primary};
 use crate::worker::{Event, Purpose, Task, Worker};
+use ak820::apps::Apps;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tab {
@@ -67,6 +68,8 @@ pub struct App {
     pub lighting: LightingTab,
     pub keys: KeysTab,
     pub macros: MacrosTab,
+    /// What macros can open.
+    pub apps: Apps,
     pub screen: ScreenTab,
     pub profiles: ProfilesTab,
 }
@@ -86,6 +89,7 @@ impl App {
             lighting: LightingTab::default(),
             keys: KeysTab::default(),
             macros: MacrosTab::default(),
+            apps: Apps::default(),
             screen: ScreenTab::default(),
             profiles: ProfilesTab::default(),
         };
@@ -121,7 +125,7 @@ impl App {
                     self.snapshot = snapshot;
                     if let Ok(snapshot) = &mut self.snapshot {
                         if !snapshot.macros_damaged && snapshot.unfinished.is_none() {
-                            self.macros.follow(&snapshot.stored.macros);
+                            self.macros.follow(&snapshot.stored.macros, &self.apps);
                         }
                         let lighting = &mut snapshot.stored.lighting;
                         if let Ok(ahead) = lighting.with(&self.unsent) {
@@ -138,6 +142,7 @@ impl App {
             Event::Chosen(Purpose::Restore, path) => self.restoring = Some(path),
             Event::Chosen(Purpose::Picture, path) => self.load_picture(path),
             Event::Picture(result) => self.screen.set(result),
+            Event::Apps(apps) => self.apps = apps,
         }
     }
 

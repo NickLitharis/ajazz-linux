@@ -2,6 +2,7 @@
 
 use std::sync::mpsc::{Receiver, Sender};
 
+use ak820::apps::Apps;
 use ak820::hidraw::Link;
 use ak820::keyboard::Backup;
 use ak820::keys::{self, Key};
@@ -10,6 +11,7 @@ use ak820::macros;
 use ak820::profiles::Profile;
 use ak820::protocol::{DeviceInfo, Version};
 use ak820::session::Snapshot;
+use eframe::egui::accesskit::Role;
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 
@@ -193,7 +195,7 @@ fn a_macro_in_use_cannot_be_deleted() {
     assert_eq!(window.tasks(), []);
     window.done_reload(snapshot("breathing"));
     window.click("Delete macro");
-    assert_eq!(window.tasks(), [Task::SetMacro(0, None)]);
+    assert_eq!(window.tasks(), [Task::SetMacro(0, None, vec![])]);
 }
 
 #[test]
@@ -206,7 +208,7 @@ fn adds_a_step_to_a_macro() {
     window.click("Press a key");
     window.click("Save macro");
     let new = macros::parse(&["text:Hi", "enter"]).unwrap();
-    assert_eq!(window.tasks(), [Task::SetMacro(0, Some(new))]);
+    assert_eq!(window.tasks(), [Task::SetMacro(0, Some(new), vec![])]);
 }
 
 #[test]
@@ -231,6 +233,42 @@ fn music_can_be_stopped_when_an_earlier_change_ends_late() {
 }
 
 #[test]
+fn a_macro_can_open_an_app() {
+    let mut window = Window::open(snapshot("static"));
+    let installed = [
+        ("org.mozilla.firefox.desktop", "Firefox"),
+        ("x.desktop", "X"),
+    ];
+    let installed = installed.map(|(id, name)| (id.into(), name.into()));
+    let apps = Apps::with_installed(installed.into());
+    window.events.send(Event::Apps(apps)).unwrap();
+    window.click("Macros");
+    window.click("Macro 1");
+    window.click("Open an app");
+    // Cannot be saved before an app is chosen.
+    window.harness.get_by_label("Choose an app");
+    window.click("Save macro");
+    assert_eq!(window.tasks(), []);
+
+    window.harness.get_by_role(Role::ComboBox).click();
+    window.harness.run();
+    window.click("Firefox");
+    window.click("Save macro");
+    let tasks = window.tasks();
+    let [Task::SetMacro(0, Some(new), links)] = &tasks[..] else {
+        panic!("{tasks:?}");
+    };
+    assert_eq!(*new, macros::parse(&["text:Hi", "f14"]).unwrap());
+    assert_eq!(links[0].app, "org.mozilla.firefox.desktop");
+
+    // The saved macro still shows the app, not the combination.
+    let mut saved = snapshot("static");
+    saved.stored.macros = vec![(0, new.clone())];
+    window.done(Ok("Macro saved"), saved);
+    window.harness.get_by_role(Role::ComboBox);
+}
+
+#[test]
 fn opening_another_macro_keeps_unsaved_work() {
     let mut window = Window::open(snapshot("breathing"));
     window.click("Macros");
@@ -243,7 +281,10 @@ fn opening_another_macro_keeps_unsaved_work() {
     window.click("Macro 2 (not saved)");
     window.click("Save macro");
     let enter = macros::parse(&["enter"]).unwrap();
-    assert_eq!(window.tasks(), [Task::SetMacro(1, Some(enter.clone()))]);
+    assert_eq!(
+        window.tasks(),
+        [Task::SetMacro(1, Some(enter.clone()), vec![])]
+    );
     let mut saved = snapshot("breathing");
     saved.stored.macros.push((1, enter));
     window.done(Ok("Macro saved"), saved);

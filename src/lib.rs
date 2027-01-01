@@ -1,5 +1,6 @@
 //! Everything needed to read and change an AJAZZ AK820 Pro. See PROTOCOL.md.
 
+pub mod apps;
 pub mod hidraw;
 pub mod keyboard;
 pub mod keys;

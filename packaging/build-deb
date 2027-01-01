@@ -29,7 +29,7 @@ Architecture: $arch
 Maintainer: $(git config user.name) <$(git config user.email)>
 Installed-Size: $(du -sk "$root/usr" | cut -f 1)
 Depends: libc6 (>= $libc), libgcc-s1, libegl1, libgl1, libwayland-client0, libwayland-egl1, libx11-6, libx11-xcb1, libxcursor1, libxi6, libxkbcommon0, libxkbcommon-x11-0, xdg-desktop-portal
-Recommends: pulseaudio-utils, zenity
+Recommends: libglib2.0-bin, libgtk-3-bin, pulseaudio-utils, zenity
 Section: utils
 Priority: optional
 Description: Settings for the AJAZZ AK820 Pro keyboard

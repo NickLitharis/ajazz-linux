@@ -7,6 +7,7 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, SyncSender, channel, s
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+use ak820::apps::{self, Apps, Link};
 use ak820::keys::{Entry, Key};
 use ak820::lighting::Change;
 use ak820::session::{self, Preview, Snapshot};
@@ -32,7 +33,8 @@ pub enum Task {
     Remap(Key, Option<Entry>),
     Pair(Key, Key, Entry),
     Unpair(Key),
-    SetMacro(usize, Option<Vec<u8>>),
+    /// The macro, and the apps that it opens.
+    SetMacro(usize, Option<Vec<u8>>, Vec<Link>),
     Set(Setting, u8),
     SetClock,
     Backup(PathBuf),
@@ -66,6 +68,8 @@ pub enum Event {
     Progress(f32),
     Chosen(Purpose, PathBuf),
     Picture(Result<Arc<[u8]>, String>),
+    /// What macros can open.
+    Apps(Apps),
 }
 
 pub struct Worker {
@@ -101,6 +105,8 @@ impl Worker {
         let lights = worker.report.clone();
         // Not waited for when the window closes, because it only reads.
         std::thread::spawn(move || watch_lights(&looks, &lights));
+        let apps = worker.report.clone();
+        std::thread::spawn(move || apps.send(Event::Apps(Apps::load())));
         let (report, stop) = (worker.report.clone(), worker.stop_music.clone());
         worker.thread = Some(std::thread::spawn(move || {
             let mut link = None;
@@ -288,7 +294,8 @@ fn run(task: Task, report: &Reporter, stop_music: &AtomicBool) -> Result<String,
             session::open()?.unpair(key).map_err(text)?;
             "Both keys are back to normal"
         }
-        Task::SetMacro(slot, new) => {
+        Task::SetMacro(slot, new, links) => {
+            apps::connect(&links)?;
             let done = match new {
                 Some(_) => "Macro saved",
                 None => "Macro deleted",
